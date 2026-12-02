@@ -28,7 +28,10 @@ RUN if [ -f .env.build ]; then cp .env.build .env.production; fi
 # empty key. Placeholders scoped to this one command satisfy them; server-only
 # vars aren't inlined, so the real keys are read from the runtime env (web.env)
 # and none is baked in.
-RUN SUPABASE_SERVICE_ROLE_KEY=build-time-placeholder \
+# The type check in `next build` outgrows Node's default heap; 6 GB matches
+# what CI gives it (.github/workflows/ci.yml).
+RUN NODE_OPTIONS=--max-old-space-size=6144 \
+    SUPABASE_SERVICE_ROLE_KEY=build-time-placeholder \
     STRIPE_SECRET_KEY=build-time-placeholder \
     npm run build
 
