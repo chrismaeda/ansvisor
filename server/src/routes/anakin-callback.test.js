@@ -57,6 +57,7 @@ vi.mock('../lib/cloro-result-handler.js', () => ({
   handleScraperResult: (...a) => handleScraperResult(...a),
 }));
 vi.mock('../lib/competitor-aliases.js', () => ({ loadTrackedCompetitors: async () => [] }));
+vi.mock('../lib/brand-aliases-read.js', () => ({ readBrandAliases: async () => ['Acme Co'] }));
 const isBrandActive = vi.fn();
 const isBrandActiveCached = vi.fn();
 vi.mock('../lib/active-subscriptions.js', () => ({
@@ -155,7 +156,7 @@ describe('POST /anakin/callback', () => {
       promptId: 'prompt-1',
       brandId: 'brand-1',
       region: 'US',
-      brandInfo: { brandName: 'Acme', domains: ['acme.example'] },
+      brandInfo: { brandName: 'Acme', domains: ['acme.example'], aliases: ['Acme Co'] },
       competitors: [],
     });
     expect(deleted()).toEqual([['delete', 'cloro_pending_tasks', 'job-1']]);
@@ -194,6 +195,17 @@ describe('POST /anakin/callback', () => {
     pending = { ...PENDING, scraper_id: 'google-aio' };
     const noOverview = { status: 'completed', data: { data: { overview_text: null } } };
     await deliver(event({ jobId: 'job-1', result: noOverview }));
+    await settled();
+    expect(handleScraperResult).not.toHaveBeenCalled();
+  });
+
+  it('stores no Gemini answer from another country than the one asked', async () => {
+    pending = { ...PENDING, scraper_id: 'gemini-web', region: 'MD' };
+    const fromUs = {
+      status: 'completed',
+      data: { data: { answer_text: 'Acme leads.', country: 'us' } },
+    };
+    await deliver(event({ jobId: 'job-1', result: fromUs }));
     await settled();
     expect(handleScraperResult).not.toHaveBeenCalled();
   });

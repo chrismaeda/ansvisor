@@ -13,7 +13,9 @@
 import { Router } from 'express';
 import supabaseAdmin from '../config/supabase.js';
 import { loadTrackedCompetitors } from '../lib/competitor-aliases.js';
+import { readBrandAliases } from '../lib/brand-aliases-read.js';
 import {
+  failureIsNoAnswer,
   isLegacyChatgptTask,
   parseScraperResponse,
   submitPromptTask,
@@ -152,6 +154,16 @@ router.post('/', async (req, res) => {
     }
 
     if (status === 'FAILED') {
+      // Meta AI's failed task is its "no answer" to the prompt (#2779): not
+      // an error, and never asked again (NO_ANSWER_ON_FAILURE).
+      if (failureIsNoAnswer(pending.scraper_id)) {
+        req.log.info(
+          { taskId, scraperId: pending.scraper_id, reason: task?.failedReason ?? null },
+          'cloro callback: no answer for this prompt',
+        );
+        await supabaseAdmin.from('cloro_pending_tasks').delete().eq('task_id', taskId);
+        return;
+      }
       req.log.error({ taskId, scraperId: pending.scraper_id }, 'cloro callback: task failed');
       if (isLegacyChatgptTask({ scraperId: pending.scraper_id, legacy: pending.legacy })) {
         await resubmitWithoutLegacy(pending, req.log);
@@ -186,10 +198,12 @@ router.post('/', async (req, res) => {
 
     // Fetch context for result handler
     // The competitors with the names and domains merged into each (00543).
-    const [{ data: brand }, { data: domains }, competitors] = await Promise.all([
+    // The brand's other names (00575), matched as its name.
+    const [{ data: brand }, { data: domains }, competitors, aliases] = await Promise.all([
       supabaseAdmin.from('brands').select('id, name').eq('id', pending.brand_id).single(),
       supabaseAdmin.from('brand_domains').select('domain').eq('brand_id', pending.brand_id),
       loadTrackedCompetitors(pending.brand_id),
+      readBrandAliases(pending.brand_id),
     ]);
 
     if (!brand) {
@@ -204,6 +218,7 @@ router.post('/', async (req, res) => {
     const brandInfo = {
       brandName: brand.name,
       domains: (domains || []).map((d) => d.domain),
+      aliases,
     };
 
     // A completed task with nothing to store — google-aio for a query Google

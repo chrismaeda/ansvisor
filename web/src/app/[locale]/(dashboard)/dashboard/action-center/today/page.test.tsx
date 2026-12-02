@@ -105,6 +105,7 @@ const reads = vi.hoisted(() => ({
   skipGettingStarted: vi.fn(),
   startGettingStarted: vi.fn(),
   hideCard: vi.fn(),
+  showCard: vi.fn(),
   getTodayFirstDay: vi.fn(),
   markPromptsChecked: vi.fn(),
   setPromptActive: vi.fn(),
@@ -163,6 +164,7 @@ vi.mock('@/lib/actions/user-brand-state', () => ({
   readUserBrandState: reads.readUserBrandState,
   markSeen: reads.markSeen,
   hideCard: reads.hideCard,
+  showCard: reads.showCard,
 }));
 
 const { default: ActionCenterTodayPage } = await import('./page');
@@ -310,6 +312,8 @@ const setUp = (over: Partial<GettingStartedFacts> = {}) =>
     audits: 0,
     draftsCreated: 0,
     draftsOptimized: 0,
+    sellsOnline: false,
+    catalogSynced: false,
     ...over,
   });
 
@@ -339,6 +343,7 @@ beforeEach(() => {
   reads.skipGettingStarted.mockResolvedValue(undefined);
   reads.startGettingStarted.mockResolvedValue(undefined);
   reads.hideCard.mockResolvedValue({ ok: true });
+  reads.showCard.mockResolvedValue({ ok: true });
   reads.getTodayTopic.mockResolvedValue(null);
   chats = [
     {
@@ -419,7 +424,9 @@ describe('Action Center › Today', () => {
 
   it('heads the page with the day, the brand and when AI answers came in, then the loop', async () => {
     await draw();
-    expect(text('h1')).toBe('Action Center');
+    // One title for the area; the tab's name follows it for screen readers only.
+    expect(text('h1')).toBe('Action Center: Today');
+    expect(container.querySelector('h1 .sr-only')?.textContent).toBe(': Today');
     expect(text('header p')).toMatch(
       /^\w+day, \w{3} \d{1,2} · Brewline Coffee · AI answers updated 1 hour ago$/,
     );
@@ -838,7 +845,7 @@ describe('Action Center › Today', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('says prompts wait for a spot, with Free up a spot and, on Starter, See Growth', async () => {
+  it('says prompts wait (plan full), with Make room and, on Starter, See Growth', async () => {
     reads.getTodayWaiting.mockResolvedValue({
       ...waiting,
       prompts: { count: 3, free: 0, fits: false, plan: 'starter' },
@@ -849,10 +856,10 @@ describe('Action Center › Today', () => {
     );
     expect(types).toEqual(['agent', 'drafts', 'due', 'review', 'prompts', 'ideas']);
     const row = container.querySelector('[data-waiting="prompts"]')!;
-    expect(row.textContent).toContain('3 prompts are waiting for a spot.');
+    expect(row.textContent).toContain('3 prompts are waiting · plan full.');
     const links = [...row.querySelectorAll('a')];
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Free up a spot', '/dashboard/prompts/tracked?status=waiting&swap=1'],
+      ['Make room', '/dashboard/prompts/tracked?status=waiting&swap=1'],
       ['See Growth', '/dashboard/settings?tab=billing'],
     ]);
     await act(async () => links[1].click());
@@ -868,7 +875,7 @@ describe('Action Center › Today', () => {
     });
     await draw();
     const row = container.querySelector('[data-waiting="prompts"]')!;
-    expect(row.textContent).toContain('1 spot free · 2 prompts wait for one.');
+    expect(row.textContent).toContain('1 prompt location free · 2 prompts wait for one.');
     expect(
       [...row.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')]),
     ).toEqual([['Track a waiting prompt', '/dashboard/prompts/tracked?status=waiting&swap=1']]);
@@ -1085,6 +1092,102 @@ describe('Action Center › Today', () => {
     expect(container.querySelector('[data-today-part="setup"]')).toBeNull();
   });
 
+  it('adds the product feed after the snippet for an online store, opening the product catalog', async () => {
+    reads.getGettingStarted.mockResolvedValue(setUp({ sellsOnline: true }));
+    await draw();
+    const part = container.querySelector('[data-today-part="setup"]')!;
+    expect(part.textContent).toContain('Finish setting up4 of 8');
+    expect([...part.querySelectorAll('[data-setup-step]')].map((li) => li.textContent)).toEqual([
+      'Add the AI Traffic snippet5 min',
+      'Add your product feed3 min',
+    ]);
+    expect(part.querySelector('[data-setup-step="feed"] a')?.getAttribute('href')).toBe(
+      '/dashboard/settings/integrations?integration=product-catalog',
+    );
+  });
+
+  describe('Getting started in the header, once the card is hidden', () => {
+    const reopen = () => container.querySelector<HTMLButtonElement>('[data-setup-reopen]');
+    const setupCard = () => container.querySelector('[data-today-part="setup"]');
+
+    it('is not there while the card shows', async () => {
+      await draw();
+      expect(setupCard()).not.toBeNull();
+      expect(reopen()).toBeNull();
+    });
+
+    it('brings back the steps an admin or manager hid, running Getting started again', async () => {
+      await draw();
+      await act(async () => button('Hide')?.click());
+      expect(setupCard()).toBeNull();
+      expect(reopen()?.textContent).toBe('Getting started · 2 steps left');
+      await act(async () => reopen()!.click());
+      expect(reads.startGettingStarted).toHaveBeenCalledWith('b1');
+      expect(reads.showCard).not.toHaveBeenCalled();
+      expect(track).toHaveBeenCalledWith('today_setup_reopened', { by: 'brand' });
+      expect(setupCard()).not.toBeNull();
+      expect(reopen()).toBeNull();
+    });
+
+    it('shows the card again for a person who hid it on an earlier visit', async () => {
+      canManage = false;
+      reads.readUserBrandState.mockResolvedValue({
+        navSeen: {},
+        focus: [],
+        hidden: { setup: null },
+      });
+      await draw();
+      expect(setupCard()).toBeNull();
+      await act(async () => reopen()!.click());
+      expect(reads.showCard).toHaveBeenCalledWith('b1', 'setup');
+      expect(reads.startGettingStarted).not.toHaveBeenCalled();
+      expect(setupCard()).not.toBeNull();
+      expect(reopen()).toBeNull();
+    });
+
+    it('runs a brand’s skipped Getting started again for an admin or manager, and reads the steps again', async () => {
+      reads.getGettingStarted
+        .mockResolvedValueOnce(setUp({ dismissedAt: '2026-10-21T00:00:00Z' }))
+        .mockResolvedValue(setUp());
+      await draw();
+      expect(setupCard()).toBeNull();
+      await act(async () => reopen()!.click());
+      expect(reads.startGettingStarted).toHaveBeenCalledWith('b1');
+      expect(reads.getGettingStarted).toHaveBeenCalledTimes(2);
+      expect(setupCard()).not.toBeNull();
+    });
+
+    it('is not offered for a brand’s skip the person can’t undo, nor with every step done', async () => {
+      canManage = false;
+      reads.getGettingStarted.mockResolvedValue(setUp({ dismissedAt: '2026-10-21T00:00:00Z' }));
+      await draw();
+      expect(reopen()).toBeNull();
+      act(() => root.unmount());
+      root = createRoot(container);
+      canManage = true;
+      reads.getGettingStarted.mockResolvedValue(
+        setUp({ gsc: true, ga: true, firstVisit: true, dismissedAt: '2026-10-21T00:00:00Z' }),
+      );
+      await draw();
+      expect(reopen()).toBeNull();
+    });
+
+    it('says so when it can’t bring the card back, and keeps the link', async () => {
+      canManage = false;
+      reads.readUserBrandState.mockResolvedValue({
+        navSeen: {},
+        focus: [],
+        hidden: { setup: null },
+      });
+      reads.showCard.mockResolvedValue({ ok: false, error: 'failed' });
+      await draw();
+      await act(async () => reopen()!.click());
+      expect(toast.error).toHaveBeenCalledWith("Couldn't show it. Try again.");
+      expect(setupCard()).toBeNull();
+      expect(reopen()).not.toBeNull();
+    });
+  });
+
   it('asks an admin or manager whether to run it for a brand added beside others', async () => {
     reads.getGettingStarted.mockResolvedValueOnce(setUp({ confirmedAt: null }));
     await draw();
@@ -1157,7 +1260,7 @@ describe('Action Center › Today', () => {
       const rows = [...container.querySelectorAll('[data-prompt-id]')].map((li) => li.textContent);
       expect(rows[0]).toBe('Best whole bean coffee for espresso?Espresso · high demand');
       expect(text('[data-today-part="worth"]')).toContain(
-        'From your website. 28 of 50 spots left on Starter.',
+        'From your website. 28 of 50 prompt locations left on Starter.',
       );
       // No normal day's parts, no summary row, and no reads for them.
       expect(container.querySelector('[data-today-row="summary"]')).toBeNull();
@@ -1391,7 +1494,7 @@ describe('Action Center › Today', () => {
           'People look for it: 3 prompt ideas from your Search Console are about it. ' +
           'AI answers name Northbound Roasters and Kettle & Crate here.',
       );
-      expect(card()!.textContent).toContain('Needs 5 prompt spots · 3 left on Starter');
+      expect(card()!.textContent).toContain('Needs 5 prompt locations · 3 left on Starter');
       expect(button('Suggest 5 prompts')).toBeDefined();
       expect(track).toHaveBeenCalledWith('today_topic_card_shown', { source: 'catalog' });
     });
@@ -1453,7 +1556,7 @@ describe('Action Center › Today', () => {
       ]);
       expect(waits()).toEqual([false, false, false, true]);
       expect(card()!.textContent).toContain(
-        "1 prompt past your plan's limit will be saved as waiting for a spot",
+        "1 prompt past your plan's limit will be saved as waiting",
       );
       // One unticked: the rest fit in the 3 spots.
       await act(async () => boxes()[1].click());
@@ -1466,12 +1569,14 @@ describe('Action Center › Today', () => {
         'topic-9',
         ideas.map((idea) => ({ ideaId: idea.id, text: idea.text })),
       );
-      expect(card()!.textContent).toContain('3 added to Cold brew, 1 waiting for a spot.');
+      expect(card()!.textContent).toContain(
+        '3 added to Cold brew, 1 waiting because your plan is full.',
+      );
       expect(card()!.querySelector('a')?.getAttribute('href')).toBe(
         '/dashboard/prompts/topics/topic-9',
       );
       expect(toast.warning).toHaveBeenCalledWith(
-        '3 added, 1 waiting for a spot',
+        '3 added, 1 waiting · plan full',
         expect.anything(),
       );
       expect(track).toHaveBeenCalledWith('prompt_saved_waiting', { path: 'topic_card', count: 1 });

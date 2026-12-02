@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import messages from '../../../../../../../messages/en.json';
 import type { InsightsSummary, TrackedPromptsKpi } from '@/lib/actions/tracking';
+import type { PromptComparison } from '@/lib/insights-same-prompts';
 import { InfoTip, KpiRows } from './_kpi-cards';
 
 (
@@ -41,7 +42,11 @@ const onNavigate = vi.fn();
 function render(
   trackedPrompts: TrackedPromptsKpi,
   over: Partial<InsightsSummary> = {},
-  props: { mentionsHref?: string; trendPending?: boolean } = {},
+  props: {
+    mentionsHref?: string;
+    trendPending?: boolean;
+    comparison?: PromptComparison | null;
+  } = {},
 ) {
   act(() => {
     root.render(
@@ -80,6 +85,40 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+});
+
+describe('the two rows', () => {
+  const cards = (row: string) => [
+    ...container.querySelectorAll<HTMLElement>(`[data-slot="${row}"] > [data-slot="card"]`),
+  ];
+  const label = (card: HTMLElement) => card.querySelector('span[title]')?.getAttribute('title');
+
+  it('put four larger cards first and five smaller below, as in the mockup', () => {
+    render(plan(47, 50));
+    const main = cards('kpi-row-main');
+    const more = cards('kpi-row-more');
+    expect(main.map(label)).toEqual(['Visibility', 'Mentions', 'Citations', 'Net sentiment']);
+    expect(more.map(label)).toEqual([
+      'Tracked prompts',
+      'Coverage',
+      'Share of voice',
+      'Avg. position',
+      'Citation rate',
+    ]);
+    expect(main.every((card) => !card.hasAttribute('data-kpi-size'))).toBe(true);
+    expect(more.every((card) => card.getAttribute('data-kpi-size') === 'compact')).toBe(true);
+  });
+
+  it('keep the plan bar and the Prompts link on the smaller Tracked prompts card', () => {
+    render(plan(47, 50));
+    const tracked = cards('kpi-row-more')[0];
+    expect(tracked.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe(
+      '47 of 50 active prompt locations used',
+    );
+    expect(tracked.getAttribute('aria-label')).toBe('Tracked prompts: open Prompts');
+    act(() => tracked.click());
+    expect(onNavigate).toHaveBeenLastCalledWith('/dashboard/prompts');
+  });
 });
 
 describe('the Tracked prompts card', () => {
@@ -124,7 +163,8 @@ describe('the Mentions and Citations cards', () => {
     act(() => card('Mentions: open Mentions').click());
     expect(onNavigate).toHaveBeenLastCalledWith('/dashboard/mentions');
     act(() => card('Citations: open Citations').click());
-    expect(onNavigate).toHaveBeenLastCalledWith('/dashboard/citations');
+    // The card counts the brand's own citations: Citations opens on Brand.
+    expect(onNavigate).toHaveBeenLastCalledWith('/dashboard/citations?scope=own');
     expect(onBreakdown).not.toHaveBeenCalled();
   });
 
@@ -154,6 +194,96 @@ describe('the Mentions and Citations cards', () => {
   it('say nothing of a change they do not have', () => {
     render(plan(47, 50), { mentionsChange: null, citationsChange: null });
     expect(container.textContent).not.toContain('vs previous period');
+  });
+});
+
+/**
+ * A brand's first measurement (no prompt answered in the period before):
+ * nothing to compare, so no card shows a change, and Tracked prompts no
+ * "+50" for prompts that are all new.
+ */
+describe('a first measurement', () => {
+  const first: PromptComparison = {
+    basis: 'same',
+    samePrompts: 0,
+    newPrompts: 50,
+    droppedPrompts: 0,
+  };
+
+  it('shows no change on any card, nor new prompts on Tracked prompts', () => {
+    render(plan(47, 50), {}, { comparison: first });
+    expect(container.textContent).not.toContain('vs previous period');
+    expect(container.textContent).not.toMatch(/\+12|−4|\+50/);
+  });
+
+  it('shows them once an earlier period has answers', () => {
+    render(plan(47, 50), {}, { comparison: { ...first, samePrompts: 10 } });
+    expect(container.textContent?.match(/vs previous period/g)).toHaveLength(2);
+    expect(container.textContent).toMatch(/\+12/);
+    expect(container.textContent).toMatch(/\+50/);
+  });
+});
+
+describe('"How is this calculated?" on the cards', () => {
+  const formulaButton = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  it('is on every card with a Formulas section, not on Tracked prompts', () => {
+    render(plan(47, 50));
+    const labels = [...container.querySelectorAll('[data-slot="kpi-formula"]')].map((b) =>
+      b.getAttribute('aria-label'),
+    );
+    expect(labels).toEqual([
+      'Visibility: how is this calculated?',
+      'Mentions: how is this calculated?',
+      'Citations: how is this calculated?',
+      'Net sentiment: how is this calculated?',
+      'Coverage: how is this calculated?',
+      'Share of voice: how is this calculated?',
+      'Avg. position: how is this calculated?',
+      'Citation rate: how is this calculated?',
+    ]);
+  });
+
+  it("opens Formulas on the card's section with its sample, not the card's page", () => {
+    render(plan(47, 50));
+    act(() => formulaButton('Visibility: how is this calculated?')!.click());
+    expect(onBreakdown).not.toHaveBeenCalled();
+    const active = document.querySelector('[role="dialog"] [data-active]');
+    expect(active?.getAttribute('data-formula-section')).toBe('visibility');
+    expect(active?.textContent).toContain('Based on 120 answers in this period.');
+  });
+
+  it('opens the Mentions section without leaving the page', () => {
+    render(plan(47, 50));
+    act(() => formulaButton('Mentions: how is this calculated?')!.click());
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('[role="dialog"] [data-active]')?.getAttribute('data-formula-section'),
+    ).toBe('mentions');
+  });
+});
+
+describe('"See answers" on Visibility and Mentions', () => {
+  const see = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  it('says how many answers each counts and opens them, not the card', () => {
+    render(plan(47, 50));
+    const lines = [...container.querySelectorAll('[data-slot="kpi-see-answers"]')].map(
+      (b) => b.parentElement!.textContent,
+    );
+    expect(lines).toEqual(['Based on 120 answers·See answers', '80 answers name you·See answers']);
+    act(() => see('Visibility: see the answers behind it')!.click());
+    expect(onBreakdown).toHaveBeenLastCalledWith('visibility', 'answers');
+    act(() => see('Mentions: see the answers behind it')!.click());
+    expect(onBreakdown).toHaveBeenLastCalledWith('mentions', 'answers');
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('is left out with no answers to list', () => {
+    render(plan(47, 50), { totalResults: 0, mentioningResults: 0 });
+    expect(container.querySelector('[data-slot="kpi-see-answers"]')).toBeNull();
   });
 });
 

@@ -54,8 +54,8 @@ describe('actionTexts', () => {
     expect(() => actionGoal(kind, t)).not.toThrow();
   });
 
-  it("holds copy for all sixty-two definitions and the AC plan's, the eleven person-sent kinds, the catalog check's and Business Hub's two", () => {
-    expect(ACTION_KINDS).toHaveLength(79);
+  it("holds copy for all sixty-two definitions, the AC plan's and Ads', the eleven person-sent kinds, the catalog check's and Business Hub's two", () => {
+    expect(ACTION_KINDS).toHaveLength(80);
   });
 
   it('names the weekly Business Hub reminder after the last entry’s days, with no signals tag', () => {
@@ -257,7 +257,7 @@ describe('actionTexts', () => {
   it('names a topic opportunity after its topic and demand (VIS-011)', () => {
     const payload = { topicName: 'GEO tools for agencies', demand: 92_000 };
     expect(actionTexts(action({ kind: 'topic_opportunity', payload }), t).title).toBe(
-      'Capture 46–190k/mo of estimated AI demand in GEO tools for agencies',
+      'Capture 46,000–190,000/mo of estimated AI demand in GEO tools for agencies',
     );
     const tags = actionContextTags(
       action({ kind: 'topic_opportunity', payload, signalCount: 0 }),

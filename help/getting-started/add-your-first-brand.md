@@ -1,30 +1,43 @@
 ---
 title: Add your first brand
 route: /dashboard/brands/new
-keywords: [add brand, onboarding, setup wizard, first brand, brand setup, target market, free trial, plan already active, how do you want to start, sample brand, connect your site]
-synonyms: [get started, create a brand, set up my account, onboard, add another brand, set up a brand after buying, start the free trial, explore the demo, add the tracking snippet during setup, send the snippet to my developer]
+keywords: [add brand, first paid month, trial discount, product feed during setup, select all prompts, onboarding, setup wizard, first brand, brand setup, target market, free trial, plan already active, how do you want to start, sample brand, connect your site]
+synonyms: [get started, create a brand, set up my account, onboard, add another brand, set up a brand after buying, start the free trial, explore the demo, add the tracking snippet during setup, send the snippet to my developer, brand limit, plan's brands are full]
 plan: all
-updated: 2026-11-17
-last_checked: 2026-11-17
+updated: 2026-12-01
+last_checked: 2026-12-01
 owner: Cihan
 app_version: 0.3.0
 approved: true
-sources: [docs/guides/add-your-first-brand.mdx]
+sources: [docs/guides/add-your-first-brand.mdx, web/src/hooks/use-explore-demo.ts, web/src/components/billing/demo-banner.tsx]
 ---
 When you start with Ansvisor, a setup wizard walks you through your first brand. It usually takes a few minutes, and you need the website of the brand you want to track. On the cloud, you first choose how to start: the free trial, a plan, or the sample brand. The setup itself has five steps, then on the cloud an optional last screen, **Connect your site**. From the second step on, your progress is saved as you go, so if you leave, you pick up where you stopped.
 
 ## On the cloud: choose how to start
 
-The first screen, **How do you want to start?**, opens on the free trial. You can pick **Monthly**, **Yearly** or **Demo** instead.
+The first screen, **How do you want to start?**, opens on the free trial. You can pick **Monthly** or **Yearly** instead. **Monthly** shows the first-month offer, such as **50% off 1st month**; a line on each trial card switches to it.
 
-- **Start 14-day free trial** opens checkout. You enter card details, nothing is charged until the trial ends, and you can cancel any time. The trial comes with an organization's first subscription only.
+- **Start 7-day free trial** opens checkout. Nothing is charged until it ends; cancel any time. Only a first subscription gets a trial.
 - **Buy now**, or a plan without a trial, starts the plan the same day.
 
-After checkout, the five setup steps open, and your brand's first run starts when you finish them.
-
-Not ready to add a card? Pick **Demo**, then **Explore the sample brand**, or select **Explore a sample brand first** under the plans. The sample brand is made up, with sample data: you can open every page, but nothing runs or changes. When you pick a plan there, you set up your own brand.
+After checkout, the five setup steps open; your brand's first run starts when you finish.
 
 A self-hosted install has no such screen.
+
+## The first-month offer, with the trial too
+
+While the first-month offer is on, your first paid month is 50% off either way, then the plan's usual price each month:
+
+- With **Buy now** on **Monthly**, you pay the offer price today: $24.50 for Starter, $124.50 for Growth.
+- With the free trial, nothing is due today. The trial's card shows the offer, such as **Free until Dec 8, then $24.50 for your first month (SAVE50), then $49/month**, and the offer is charged when the trial ends.
+
+Stripe's checkout page for the trial shows the plan's usual price; the offer is added to your subscription right after.
+
+## Explore the sample brand
+
+Not ready to add a card? Under the plans, select **Explore a sample brand first →**. It's sample data: every page opens, but nothing runs or changes. If it doesn't open after it's prepared, **Open the demo** loads it again.
+
+On the sample brand, a colour band across the top says it's sample data and shows your offer, such as **7 days free · then 50% off your first month**. Its button, **Start free trial**, **Get 50% off** or **See plans**, opens the plans; picking one sets up your own brand. With a plan active, it takes you back to your own brand instead.
 
 ## Step 1: Brand basics
 
@@ -40,6 +53,8 @@ There's no separate industry field: put your industry in the description.
 
 On **Select your target market**, pick the region and language your audience uses. For the United States you can also pick a state, which localizes AI answers to it; leave it empty for nationwide results.
 
+When you add a brand with **Add Brand**, the step starts on the country your website's ending names, in its main language: a .com.tr site on Türkiye and Turkish, a .de site on Germany and German. Other sites, such as .com, start on the United States and English. Change either if your audience is elsewhere.
+
 Your choice decides:
 
 - the language your suggested topics and prompts are written in, and so the language AI engines answer in;
@@ -54,6 +69,8 @@ On **Choose topics to monitor**, Ansvisor uses your brand details and an AI mode
 
 Check the topics that fit your brand and uncheck any that don't apply, up to 10. You can also type a topic name of your own and add it with **+**. If suggestions can't be fetched, add your own. **Looks good** moves on.
 
+For an online store, at least a third of the suggested topics are buying questions, whose answers compare brands: the best brands for a product, one against another, a budget, where to buy originals, which model to choose. With **Add Brand**, two of each topic's five prompts are too.
+
 Aim for four to seven topics. Too few gives a narrow view; too many is noisy and hard to read.
 
 ## Step 4: Prompts
@@ -64,17 +81,29 @@ On **Choose your prompts**, Ansvisor writes five starter prompts for each topic 
 - remove a whole topic from its **…** menu with **Remove topic**;
 - add your own under each topic; they come ticked.
 
-Tick more than your plan has room for, and the rest are saved as waiting for a spot: not tracked until you pause a prompt or raise your limit. Once tracking starts, the prompts are asked daily, on every AI platform your plan allows.
+Tick more than your plan has room for, and the rest are saved as waiting: not tracked until you pause a prompt or raise your limit. Once tracking starts, the prompts are asked daily, on every AI platform your plan allows.
 
 Keep prompts free of your brand name. A question about your brand by name almost always scores high, because the AI talks about you when asked, so it doesn't measure how AI engines find you on their own.
 
+## Tick or untick every prompt at once
+
+When you add a brand with **Add Brand**, **Select all** and **Clear** above the prompt list tick or untick every prompt. Each topic has its own **Select all** and **Clear** beside its count, so you don't have to open it first.
+
+**Select all** ticks only as many prompts as your plan has room for, a topic at a time, and says how many that is. Tick more by hand, and the rest are saved as waiting.
+
 ## Step 5: Competitors
 
-On **Add your competitors**, Ansvisor suggests competitors for your brand. Check the real rivals, and uncheck or remove the ones that aren't comparable. Add your own with a company name and domain, using the name as it appears in AI answers rather than the website address.
+On **Add your competitors**, Ansvisor suggests competitors for your brand: the best-known brands of your category worldwide and your local rivals in your market, each once. Check the real rivals, and uncheck or remove the ones that aren't comparable. Add your own with a company name and domain, using the name as it appears in AI answers rather than the website address.
 
 Select at least one competitor to continue. **Start tracking with N competitors** finishes the brand and starts its first run. Competitor tracking is on every plan.
 
 If your site looks like an online store, Ansvisor turns on Product Visibility for the brand and says so on this step. You can turn it off in the brand settings.
+
+## Online stores: your product feed
+
+When you add a brand with **Add Brand** and its site looks like an online store, an optional step, **Your product feed**, follows the competitors; the competitors step's button says **Continue** instead.
+
+Paste your product feed's URL, such as a Google product feed (XML) or your store's CSV export, and select **Add feed & start tracking**. The feed is added to the brand's product catalog and read right away, then every day, so your prices, stock and products can show in AI shopping answers from the first run. **Skip & start tracking** finishes without one; you can add it later in **Settings › Integrations › Product catalog**.
 
 ## Last, optional: Connect your site
 
@@ -94,8 +123,12 @@ Whenever your workspace has an active plan or free trial but no brand of its own
 
 ## A brand set up before choosing a plan
 
-If your workspace set up its brand before choosing a plan, the plan step comes after the competitors. **Continue with N competitors** saves the brand and opens **Choose how to start**, with the same choices; tracking starts when you start the free trial or buy a plan. There, **Demo** keeps your brand saved until you pick a plan.
+If your workspace set up its brand before choosing a plan, the plan step comes after the competitors. **Continue with N competitors** saves the brand and opens **Choose how to start**, with the same choices; tracking starts when you start the free trial or buy a plan. There, **Explore a sample brand first →** under the plans keeps your brand saved until you pick a plan.
 
 ## Add another brand later
 
 To add another brand, admins and managers pick **Add Brand** in the brand switcher. It walks through the same first five steps. Your plan sets how many brands you can have.
+
+When your plan's brands are all in use, **Add Brand** says so before the setup opens: **Your plan's brands are full**, with how many brands your plan includes. On Growth, **Add a brand to your plan** opens the add-ons in Billing; on other plans, **Upgrade plan** opens Billing. Deleting a brand also makes room. The **Brands** page shows the same choice in place of **Add Brand**.
+
+Admins and managers can open the demo brand any time from the brand menu: **Show the demo brand**, also in a workspace that never had one. It doesn't count as one of your brands.

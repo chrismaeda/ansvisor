@@ -356,12 +356,14 @@ export type Database = {
           grant_bytes: number | null
           grant_opportunities: number | null
           grant_prompts: number | null
+          grant_slots: number | null
           highlight: boolean
           id: string
           kind: string
           multiplier: number | null
           name: string
           plans: string[] | null
+          platform: string | null
           price_cents: number
           sale: string
           sort: number
@@ -381,12 +383,14 @@ export type Database = {
           grant_bytes?: number | null
           grant_opportunities?: number | null
           grant_prompts?: number | null
+          grant_slots?: number | null
           highlight?: boolean
           id: string
           kind: string
           multiplier?: number | null
           name: string
           plans?: string[] | null
+          platform?: string | null
           price_cents: number
           sale?: string
           sort?: number
@@ -406,12 +410,14 @@ export type Database = {
           grant_bytes?: number | null
           grant_opportunities?: number | null
           grant_prompts?: number | null
+          grant_slots?: number | null
           highlight?: boolean
           id?: string
           kind?: string
           multiplier?: number | null
           name?: string
           plans?: string[] | null
+          platform?: string | null
           price_cents?: number
           sale?: string
           sort?: number
@@ -996,6 +1002,7 @@ export type Database = {
       }
       brands: {
         Row: {
+          aliases: string[]
           brand_rules: string[]
           client_logo_path: string | null
           content_byline: boolean
@@ -1042,6 +1049,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          aliases?: string[]
           brand_rules?: string[]
           client_logo_path?: string | null
           content_byline?: boolean
@@ -1088,6 +1096,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          aliases?: string[]
           brand_rules?: string[]
           client_logo_path?: string | null
           content_byline?: boolean
@@ -2321,6 +2330,7 @@ export type Database = {
           brand_id: string
           claimed_at: string
           kind: string
+          ref: string
           trigger_id: string | null
         }
         Insert: {
@@ -2328,6 +2338,7 @@ export type Database = {
           brand_id: string
           claimed_at?: string
           kind: string
+          ref?: string
           trigger_id?: string | null
         }
         Update: {
@@ -2335,6 +2346,7 @@ export type Database = {
           brand_id?: string
           claimed_at?: string
           kind?: string
+          ref?: string
           trigger_id?: string | null
         }
         Relationships: [
@@ -4260,11 +4272,13 @@ export type Database = {
           focus_prompted_at: string | null
           home_seen_at: string | null
           home_view: string
+          last_mode: string | null
           legacy_imported_at: string | null
           memory_enabled: boolean
           menu_open: boolean
           model: string | null
           notify_via: string
+          open_in: string
           page_open: string
           panel_on_pages: boolean
           panel_size: string
@@ -4288,11 +4302,13 @@ export type Database = {
           focus_prompted_at?: string | null
           home_seen_at?: string | null
           home_view?: string
+          last_mode?: string | null
           legacy_imported_at?: string | null
           memory_enabled?: boolean
           menu_open?: boolean
           model?: string | null
           notify_via?: string
+          open_in?: string
           page_open?: string
           panel_on_pages?: boolean
           panel_size?: string
@@ -4316,11 +4332,13 @@ export type Database = {
           focus_prompted_at?: string | null
           home_seen_at?: string | null
           home_view?: string
+          last_mode?: string | null
           legacy_imported_at?: string | null
           memory_enabled?: boolean
           menu_open?: boolean
           model?: string | null
           notify_via?: string
+          open_in?: string
           page_open?: string
           panel_on_pages?: boolean
           panel_size?: string
@@ -6597,6 +6615,51 @@ export type Database = {
           },
         ]
       }
+      integration_requests: {
+        Row: {
+          brand_id: string | null
+          created_at: string
+          id: string
+          integration_key: string
+          note: string | null
+          organization_id: string
+          user_id: string
+        }
+        Insert: {
+          brand_id?: string | null
+          created_at?: string
+          id?: string
+          integration_key: string
+          note?: string | null
+          organization_id: string
+          user_id: string
+        }
+        Update: {
+          brand_id?: string | null
+          created_at?: string
+          id?: string
+          integration_key?: string
+          note?: string | null
+          organization_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "integration_requests_brand_id_fkey"
+            columns: ["brand_id"]
+            isOneToOne: false
+            referencedRelation: "brands"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "integration_requests_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invitations: {
         Row: {
           accepted_at: string | null
@@ -6996,6 +7059,7 @@ export type Database = {
         Row: {
           add_on_brands: number
           add_on_prompts: number
+          add_on_slots: Json
           anthropic_api_key_encrypted: string | null
           anthropic_api_key_last4: string | null
           anthropic_api_key_set_at: string | null
@@ -7018,6 +7082,7 @@ export type Database = {
         Insert: {
           add_on_brands?: number
           add_on_prompts?: number
+          add_on_slots?: Json
           anthropic_api_key_encrypted?: string | null
           anthropic_api_key_last4?: string | null
           anthropic_api_key_set_at?: string | null
@@ -7040,6 +7105,7 @@ export type Database = {
         Update: {
           add_on_brands?: number
           add_on_prompts?: number
+          add_on_slots?: Json
           anthropic_api_key_encrypted?: string | null
           anthropic_api_key_last4?: string | null
           anthropic_api_key_set_at?: string | null
@@ -7779,6 +7845,7 @@ export type Database = {
           text: string
           tags: string[]
           topic_id: string | null
+          waiting_platforms: string[]
           waiting_since: string | null
           work_status: string | null
         }
@@ -7795,6 +7862,7 @@ export type Database = {
           text: string
           tags?: string[]
           topic_id?: string | null
+          waiting_platforms?: string[]
           waiting_since?: string | null
           work_status?: string | null
         }
@@ -7811,6 +7879,7 @@ export type Database = {
           text?: string
           tags?: string[]
           topic_id?: string | null
+          waiting_platforms?: string[]
           waiting_since?: string | null
           work_status?: string | null
         }
@@ -9101,6 +9170,27 @@ export type Database = {
         }
         Returns: Json
       }
+      brand_data_health: {
+        Args: {
+          p_asked_before?: string
+          p_brand_id: string
+          p_complete_to?: string
+          p_day_from?: string
+          p_day_to?: string
+          p_known_cities?: string[]
+          p_platform_models?: Json
+          p_region?: string
+          p_topic_id?: string
+        }
+        Returns: {
+          expected: number
+          last_answer_at: string | null
+          platform: string
+          prompt_locations: number
+          prompts: number
+          received: number
+        }[]
+      }
       can_access_brand: {
         Args: { p_brand_id: string; p_user_id?: string }
         Returns: boolean
@@ -9309,6 +9399,29 @@ export type Database = {
           total_citations: number
         }[]
       }
+      citations_domains_daily_json: {
+        Args: {
+          p_brand_id: string
+          p_day_from?: string
+          p_day_to?: string
+          p_models?: string[]
+          p_regions?: string[]
+          p_topic_ids?: string[]
+        }
+        Returns: Json
+      }
+      citations_domains_json: {
+        Args: {
+          p_brand_id: string
+          p_date_from?: string
+          p_date_to?: string
+          p_models?: string[]
+          p_prompt_ids?: string[]
+          p_regions?: string[]
+          p_topic_ids?: string[]
+        }
+        Returns: Json
+      }
       citations_urls: {
         Args: {
           p_brand_id: string
@@ -9353,6 +9466,35 @@ export type Database = {
           total_urls: number
           url: string
         }[]
+      }
+      citations_urls_daily_json: {
+        Args: {
+          p_brand_id: string
+          p_day_from?: string
+          p_day_to?: string
+          p_domains?: string[]
+          p_exclude_domains?: string[]
+          p_limit?: number
+          p_models?: string[]
+          p_regions?: string[]
+          p_topic_ids?: string[]
+        }
+        Returns: Json
+      }
+      citations_urls_json: {
+        Args: {
+          p_brand_id: string
+          p_date_from?: string
+          p_date_to?: string
+          p_domains?: string[]
+          p_exclude_domains?: string[]
+          p_limit?: number
+          p_models?: string[]
+          p_prompt_ids?: string[]
+          p_regions?: string[]
+          p_topic_ids?: string[]
+        }
+        Returns: Json
       }
       citations_window_stats: {
         Args: {
@@ -9527,6 +9669,15 @@ export type Database = {
           p_status: string
         }
         Returns: boolean
+      }
+      ga_ai_value: {
+        Args: {
+          p_brand_id: string
+          p_limit?: number
+          p_since: string | null
+          p_until: string
+        }
+        Returns: Json
       }
       ga_page_ai_visibility: {
         Args: { p_brand_id: string; p_since: string }
@@ -9921,6 +10072,13 @@ export type Database = {
         }[]
       }
       org_brand_count: { Args: { p_organization_id: string }; Returns: number }
+      org_platform_slot_usage: {
+        Args: { p_organization_id: string }
+        Returns: {
+          platform: string
+          slots: number
+        }[]
+      }
       org_prompt_location_usage: {
         Args: { p_organization_id: string }
         Returns: {

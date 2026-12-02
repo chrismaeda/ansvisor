@@ -75,6 +75,7 @@ import {
 } from '@/lib/action-center/action-dot-reads';
 import type { ActionDotFacts } from '@/lib/page-dots';
 import type { DraftMethod } from '@/lib/content/drafts';
+import { readActionRuns, type ActionRun } from '@/lib/action-center/action-runs';
 
 export interface ActionAssignee {
   id: string;
@@ -104,6 +105,11 @@ export interface ActionItem {
   dueDate: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Dismissed by the nightly pass and replaced by a new action from fresh
+   * data (00563): refreshed, not closed by anyone.
+   */
+  replaced?: boolean;
   taskTotal: number;
   taskCompleted: number;
   signalCount: number;
@@ -266,6 +272,8 @@ export interface ActionDetail {
   positionOutcome: ImproveOutcome | null;
   /** Sent from Chat: its chat, when the reader may open it (their own, or shared); else null. */
   chatHref?: string | null;
+  /** Its newest agent and Run with Chat runs (UX-13), newest first. */
+  runs?: ActionRun[];
 }
 
 /**
@@ -347,13 +355,14 @@ export async function getActionDetail(brandId: string, actionId: string): Promis
     entityCounts.get(actionId),
   );
   const tasks = (tasksRes.data ?? []).map(taskFromRow);
-  const [attachments, chatHref] = await Promise.all([
+  const [attachments, chatHref, runs] = await Promise.all([
     readTaskAttachments(
       supabase,
       brandId,
       tasks.map((task) => task.id),
     ),
     readableChat(supabase, payload),
+    readActionRuns(supabase, brandId, actionId),
   ]);
   return {
     tasks: tasks.map((task) => ({
@@ -367,6 +376,7 @@ export async function getActionDetail(brandId: string, actionId: string): Promis
     kpis: (kpisRes.data ?? []).map(kpiFromRow),
     positionOutcome: parseImproveOutcome(outcomeRes.data?.position_outcome ?? null),
     chatHref,
+    runs,
   };
 }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button-variants';
@@ -13,6 +13,7 @@ import {
   type AddOnChangeRefusal,
   type PlanAddOnsRead,
 } from '@/lib/actions/plan-add-ons';
+import { intlLocaleOf } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /**
@@ -25,6 +26,7 @@ import { cn } from '@/lib/utils';
 export function TopUpPicker({ onBought }: { onBought?: () => void }) {
   const t = useTranslations('aiUsage.getMoreWindow.topUp');
   const tPlan = useTranslations('settings.planAddOns');
+  const locale = intlLocaleOf(useLocale());
   const [read, setRead] = useState<PlanAddOnsRead | undefined>(undefined);
   const [picked, setPicked] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -67,7 +69,9 @@ export function TopUpPicker({ onBought }: { onBought?: () => void }) {
     );
   }
 
-  const open = view.state === 'open';
+  // Enterprise buys top-ups too (00566), when its plan lets this person buy.
+  const shownState = view.state === 'enterprise' ? view.buyState : view.state;
+  const open = shownState === 'open';
   const option = view.topUps.find((o) => o.multiplier === picked) ?? null;
   const money = (cents: number) => formatPackPrice(cents, view.currency);
 
@@ -99,12 +103,12 @@ export function TopUpPicker({ onBought }: { onBought?: () => void }) {
     <div className="space-y-3" data-slot="top-up-picker">
       <p className="text-sm text-muted-foreground">
         {view.renewsOn
-          ? tPlan('topUp.description', { date: formatDate(view.renewsOn) })
+          ? tPlan('topUp.description', { date: formatDate(view.renewsOn, locale) })
           : tPlan('topUp.descriptionNoDate')}
       </p>
       {!open && (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-          {tPlan(`states.${view.state}`)}
+          {tPlan(`states.${shownState}`)}
         </p>
       )}
       <div

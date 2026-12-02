@@ -4,8 +4,8 @@ import { z } from 'zod';
 import supabaseAdmin from '../config/supabase.js';
 import { MANAGER_ROLES, allowRole, assertBrandAccess, assertRole } from '../lib/access.js';
 import { resolveModel } from '../lib/ai-provider.js';
-import { decide, isDeciderConfigured } from '../lib/decider.js';
-import { classifyQueryIntents, normalizeIntentQuery } from '../lib/intent-extraction.js';
+import { normalizeIntentQuery } from '../lib/intent-extraction.js';
+import { classifyAndCache } from '../lib/fanout-intent-cache.js';
 import { promptsFromTopicsSchema } from '../lib/brand-setup-input.js';
 import { getLanguageName } from '../lib/languages.js';
 import {
@@ -43,6 +43,7 @@ import {
 } from '../lib/action-center/from-prompt-improve.js';
 import { brandPromptKeys, demandResponse } from '../lib/prompt-demand.js';
 import { yearRule } from '../lib/current-year.js';
+import { buyingPromptsRule } from '../lib/setup-buying-questions.js';
 import { businessHubEnabled } from '../lib/business-hub/flag.js';
 import {
   BUSINESS_HUB_ATTEMPTS,
@@ -321,7 +322,19 @@ router.get('/suggestions/:brandId', async (req, res) => {
     const suggestions = (data || []).filter((r) => !isExpiredBusinessHubRow(r, now));
     const batch = suggestions.filter((r) => r.source !== BUSINESS_HUB_SOURCE);
     const stale = batch.every((r) => new Date(r.expires_at).getTime() < now);
-    return res.json({ suggestions, stale: batch.length === 0 || stale });
+    // Whether the brand ever had a list, decided or not: a first visit with
+    // none writes the first one (the Suggestions tab asks for it).
+    let everGenerated = batch.length > 0;
+    if (!everGenerated) {
+      const { count, error: everError } = await supabaseAdmin
+        .from('prompt_suggestions')
+        .select('id', { count: 'exact', head: true })
+        .eq('brand_id', req.params.brandId)
+        .neq('source', BUSINESS_HUB_SOURCE);
+      if (everError) throw everError;
+      everGenerated = (count ?? 0) > 0;
+    }
+    return res.json({ suggestions, stale: batch.length === 0 || stale, everGenerated });
   } catch (error) {
     const status = error.status || 500;
     req.log.error({ err: error }, 'prompt-suggestions list error');
@@ -560,8 +573,11 @@ const topicPromptSchema = z.object({
 
 /**
  * POST /api/prompts/from-topics
- * Body: { brandName, industry, description?, topics: string[] }
+ * Body: { brandName, industry, description?, topics: string[], siteType? }
  * Returns: { topicPrompts: [{ topic, prompts: string[] }] }
+ *
+ * For an online store (siteType 'ecommerce'), at least 2 of each topic's 5
+ * prompts are buying questions (setup-buying-questions.js).
  */
 router.post('/from-topics', async (req, res) => {
   try {
@@ -571,8 +587,10 @@ router.post('/from-topics', async (req, res) => {
     }
     // A model writing prompts: admins and managers, who set brands up (2026-11-03).
     if (!(await allowRole(res, req.user.id, MANAGER_ROLES, SUGGEST_PROMPTS_REFUSAL))) return;
-    const { brandName, industry, description, topics, language } = parsed.data;
+    const { brandName, industry, description, topics, language, siteType } = parsed.data;
     const langName = getLanguageName(language);
+    const buyingRule =
+      siteType === 'ecommerce' ? `\n${buyingPromptsRule({ brandName, langName })}` : '';
 
     const promptModel = process.env.PROMPT_SUGGESTION_MODEL || 'google/gemini-3-flash-preview';
     const aiModel = resolveModel(promptModel);
@@ -595,7 +613,7 @@ ${yearRule()}
 - Do NOT use the brand name "${brandName}" in the prompts.
 - Each prompt should be relevant to the specific topic it belongs to.
 - Focus on queries where the brand could organically appear in AI-generated answers.
-- Make prompts diverse: include comparisons, how-tos, best-of lists, recommendations, alternatives.
+- Make prompts diverse: include comparisons, how-tos, best-of lists, recommendations, alternatives.${buyingRule}
 IMPORTANT: All prompts MUST be written in ${langName}.`,
           prompt: `Brand: ${brandName}
 Industry: ${industry || 'Not specified'}
@@ -625,9 +643,6 @@ Return the exact topic names as provided above.`,
 // globally per normalized query string in `fanout_query_intents`; only
 // cache-misses hit the LLM. Body: { queries: string[] }.
 const FANOUT_INTENT_MAX_QUERIES = 200;
-// Cache-lookup batch size — keeps each `.in('query', ...)` URL well under
-// PostgREST / proxy length limits even with long sub-queries.
-const FANOUT_INTENT_LOOKUP_CHUNK = 40;
 
 router.post('/fanout-intents', async (req, res) => {
   try {
@@ -640,37 +655,8 @@ router.post('/fanout-intents', async (req, res) => {
     );
     if (queries.length === 0) return res.json({ intents: {} });
 
-    // 1. Read the cache in bounded chunks — a single `.in('query', ...)` over
-    // up to 200 text values can blow past PostgREST's URL length limit. A read
-    // error must surface (500), not silently fall through to classifying every
-    // query via the LLM.
-    const intents = {};
-    for (let i = 0; i < queries.length; i += FANOUT_INTENT_LOOKUP_CHUNK) {
-      const chunk = queries.slice(i, i + FANOUT_INTENT_LOOKUP_CHUNK);
-      const { data: cached, error: cacheErr } = await supabaseAdmin
-        .from('fanout_query_intents')
-        .select('query, intent')
-        .in('query', chunk);
-      if (cacheErr) throw cacheErr;
-      for (const row of cached ?? []) intents[row.query] = row.intent;
-    }
-
-    // 2. Classify the misses (a decision model in batches, or the chat model
-    // a query at a time; #988), then persist them.
-    const misses = queries.filter((q) => !(q in intents));
-    const classified = await classifyQueryIntents(misses, {
-      chatModel: () => resolveModel(),
-      decideFn: decide,
-      deciderConfigured: isDeciderConfigured,
-    });
-    const fresh = Object.entries(classified).map(([query, intent]) => ({ query, intent }));
-    if (fresh.length > 0) {
-      Object.assign(intents, classified);
-      await supabaseAdmin
-        .from('fanout_query_intents')
-        .upsert(fresh, { onConflict: 'query', ignoreDuplicates: true });
-    }
-
+    // The cached intents, and the misses classified and kept (fanout-intent-cache.js).
+    const { intents } = await classifyAndCache(queries);
     return res.json({ intents });
   } catch (error) {
     req.log.error({ err: error }, 'fanout intents classification error');

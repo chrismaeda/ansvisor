@@ -1,17 +1,17 @@
 ---
 title: Today in the Action Center
 route: /dashboard/action-center/today
-keywords: [today, action center, todays focus, since yesterday, waiting for you, finish setting up, where you stand, rank, primary rivals, visibility score, new area to track, waiting for a spot]
+keywords: [today, action center, todays focus, since yesterday, waiting for you, finish setting up, where you stand, rank, primary rivals, visibility score, new area to track, waiting because the plan is full]
 synonyms: [start page, home page, daily summary, what to do today, my day]
 plan: all
-updated: 2026-11-20
+updated: 2026-12-01
 last_checked: 2026-11-17
 owner: Cihan
 app_version: 0.3.0
 approved: true
 sources: [docs/guides/action-center.mdx]
 ---
-**Today** is the first tab of the **Action Center**: what changed since your last visit, what to do today and what is waiting for you, on one page per brand. Open it from **Action Center**, first under **Execution** in the main menu. When you sign in, Ansvisor opens on **Prompts › Tracked Prompts**, whatever the plan; Today is one click away. When Prompts is off your menu, Ansvisor opens here instead.
+**Today** is the first tab of the **Action Center**: what changed since your last visit, what to do today and what is waiting for you, on one page per brand. Open it from **Action Center**, first under **Execution** in the main menu. When you sign in, Ansvisor opens on **Brand Visibility › Overview** once the brand you're on has answers, and on **Prompts › Tracked Prompts** before that, so a brand you just added opens on its prompts; Today is one click away. When neither is on your menu, Ansvisor opens here instead.
 
 ## The tabs
 
@@ -21,7 +21,7 @@ Beside **Agents** is how many of your agent runs wait for you.
 
 ## The top of the page
 
-The top line has the date, the brand and when AI answers last came in, with how many changes and things wait for you. Under the tabs, the loop strip follows your brand's daily loop: **Prompts** (how many are tracked: active prompts only, not paused ones or those waiting for a spot), **AI answers**, **Actions** (open ones: new, in progress or on hold, whoever has them, the same number as **All** on the Actions tab; under it, how many are on hold and how many are yours), **Done** (this week) and **Results** (your score out of 100 and its change).
+The top line has the date, the brand and when AI answers last came in, with how many changes and things wait for you. Under the tabs, the loop strip follows your brand's daily loop: **Prompts** (how many are tracked: active prompts only, not paused ones or those waiting because the plan is full), **AI answers**, **Actions** (open ones: new, in progress or on hold, whoever has them, the same number as **All** on the Actions tab; under it, how many are on hold and how many are yours), **Done** (this week) and **Results** (your score out of 100 and its change).
 
 ## Waiting for you and Where you stand
 
@@ -41,13 +41,13 @@ Both run across the page, under the two cards.
 
 ## Finish setting up
 
-Under **Today's focus**, **Finish setting up** lists the next of the 7 set-up steps (the AI traffic snippet, KPIs, competitors, topics, prompts, Search Console, Analytics), until all 7 are done. **Hide** hides the steps for the brand when an admin or manager hides them, and for you otherwise.
+Under **Today's focus**, **Finish setting up** lists the next of the 7 set-up steps (the AI traffic snippet, KPIs, competitors, topics, prompts, Search Console, Analytics; an online store also adds its product feed), until all are done. **Hide** hides the steps for the brand when an admin or manager hides them, and for you otherwise. While it's hidden with steps left, **Getting started · 2 steps left** at the top of Today brings it back.
 
-## Prompts waiting for a spot
+## Prompts waiting · plan full
 
-When your plan's prompt locations are all in use, prompts you add are saved as **Waiting for a spot**: kept, but not tracked. Admins and managers see them under **Waiting for you**, with **Free up a spot**, and on Starter, **See Growth**. A waiting prompt never starts by itself when a spot frees up; Today says "1 spot free" instead, so you pick which one to track.
+When your plan's prompt locations are all in use, prompts you add are saved as **Waiting · plan full**: kept, but not tracked. Admins and managers see them under **Waiting for you**, with **Make room**, and on Starter, **See Growth**. A waiting prompt never starts by itself when a prompt location frees up; Today says "1 prompt location free" instead, so you pick which one to track.
 
-**Free up a spot** opens Tracked Prompts and lists prompts you could pause, least useful first: low demand, and AI rarely names you there. Your other brands' prompts are listed too, since the limit is shared. A prompt in several locations needs that many spots. **Pause it and track this one** does both at once; if tracking fails, the paused prompts are tracked again.
+**Make room** opens Tracked Prompts and lists prompts you could pause, least useful first: low demand, and AI rarely names you there. Your other brands' prompts are listed too, since the limit is shared. A prompt in several locations needs that many prompt locations. **Pause it and track this one** does both at once; if tracking fails, the paused prompts are tracked again.
 
 ## A brand's first day
 
@@ -59,9 +59,9 @@ On Mondays, once the brand has a full week of answers, **Last week** sums up vis
 
 ## New area to track
 
-On your Monday, or once today's focus is finished, admins and managers may see **New area to track** under the focus: one topic you don't track yet, when what Ansvisor already has makes a strong case for it. That is a catalog category with 3 or more products, 3 or more Search Console or Analytics prompt ideas about it, or prompt ideas from ChatGPT Business Hub. The card says why, and how many prompt spots it needs and has left on your plan. It waits until your workspace is two weeks old.
+On your Monday, or once today's focus is finished, admins and managers may see **New area to track** under the focus: one topic you don't track yet, when what Ansvisor already has makes a strong case for it. That is a catalog category with 3 or more products, 3 or more Search Console or Analytics prompt ideas about it, or prompt ideas from ChatGPT Business Hub. The card says why, and how many prompt locations it needs and has left on your plan. It waits until your workspace is two weeks old.
 
-**Suggest 5 prompts** adds the topic and lists the prompt ideas you already have for it; with none, it writes 5. Tick the ones to track: past your plan's spots, they are saved as waiting for a spot. **Not now** hides that topic for you for 30 days.
+**Suggest 5 prompts** adds the topic and lists the prompt ideas you already have for it; with none, it writes 5. Tick the ones to track: past your plan's prompt locations, they are saved as waiting. **Not now** hides that topic for you for 30 days.
 
 ## After a plan or trial ends
 

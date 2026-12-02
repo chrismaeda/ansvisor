@@ -104,7 +104,9 @@ export type TriggerSummary =
       period: 'day' | 'week' | 'month';
     }
   | { kind: 'watch_rule' }
-  | { kind: 'brand_added' };
+  | { kind: 'brand_added' }
+  | { kind: 'page_published' }
+  | { kind: 'catalog_synced' };
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -160,6 +162,10 @@ export function triggerSummary(trigger: Pick<AgentTriggerView, 'kind' | 'config'
       return { kind: 'watch_rule' };
     case 'brand_added':
       return { kind: 'brand_added' };
+    case 'page_published':
+      return { kind: 'page_published' };
+    case 'catalog_synced':
+      return { kind: 'catalog_synced' };
   }
 }
 
@@ -215,7 +221,11 @@ function dayNumber(at: Date, timeZone?: string): number {
   return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
 }
 
-export function whenParts(iso: string, now: Date, timeZone?: string): WhenParts {
+/**
+ * `locale` (an Intl locale: intlLocaleOf the interface language) words the
+ * time, weekday and date; en-US when not given.
+ */
+export function whenParts(iso: string, now: Date, timeZone?: string, locale = 'en-US'): WhenParts {
   const at = new Date(iso);
   const apart = dayNumber(at, timeZone) - dayNumber(now, timeZone);
   const sameYear =
@@ -232,14 +242,14 @@ export function whenParts(iso: string, now: Date, timeZone?: string): WhenParts 
             : Math.abs(apart) <= 6
               ? 'week'
               : 'date',
-    time: at.toLocaleTimeString('en-US', {
+    time: at.toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23',
       timeZone,
     }),
-    weekday: at.toLocaleDateString('en-US', { weekday: 'short', timeZone }),
-    date: at.toLocaleDateString('en-US', {
+    weekday: at.toLocaleDateString(locale, { weekday: 'short', timeZone }),
+    date: at.toLocaleDateString(locale, {
       month: 'short',
       day: 'numeric',
       ...(sameYear ? {} : { year: 'numeric' }),

@@ -30,10 +30,21 @@ type SubscriptionRaw = {
   cancel_at_period_end: boolean;
   metadata: Record<string, string>;
   items: { data: SubscriptionItem[] };
+  /** Its discounts, expanded where it's read for a change. */
+  discounts?: (string | { promotion_code?: string | { id: string } | null })[];
   // Some older API versions still return this on the subscription itself.
   // Newer versions (2025-03-31+) moved it to subscription items.
   current_period_end?: number;
 };
+
+/** Whether the subscription has a discount from this promotion code already. */
+function holdsPromotionCode(sub: SubscriptionRaw, promotionCodeId: string): boolean {
+  return (sub.discounts ?? []).some((discount) => {
+    if (typeof discount === 'string') return false;
+    const code = discount.promotion_code;
+    return (typeof code === 'string' ? code : code?.id) === promotionCodeId;
+  });
+}
 
 async function getOrgStripeIds() {
   const supabase = await createClient();
@@ -69,9 +80,10 @@ function addOnsOf(org: { add_on_prompts?: unknown; add_on_brands?: unknown }) {
 }
 
 /**
- * Growth's add-on items through a plan change (00546): on Growth they move
- * to the new interval's prices in the same update; on any other plan they
- * end, their unused time credited. Null when one has no price on the new
+ * The add-on items through a plan change (00546): on Growth they move to
+ * the new interval's prices in the same update (tracking slots on
+ * Enterprise too, 00564); on any other plan they end, their unused time
+ * credited. Null when one has no price on the new
  * interval: the change doesn't go ahead.
  */
 async function addOnItemChanges(
@@ -81,9 +93,9 @@ async function addOnItemChanges(
   const { data, error } = await supabaseAdmin
     .from('add_on_products')
     .select(
-      'id, kind, billing, active, price_cents, currency, grant_prompts, grant_brands, stripe_price_id, stripe_lookup_key',
+      'id, kind, billing, active, price_cents, currency, grant_prompts, grant_brands, platform, grant_slots, stripe_price_id, stripe_lookup_key',
     )
-    .in('kind', ['tracking', 'brand']);
+    .in('kind', ['tracking', 'brand', 'slots']);
   if (error) throw new Error(error.message);
   const catalog = (data ?? []) as (PeriodRow & ResolvableRow)[];
   const plan = addOnsThroughPlanChange(sub.items.data as unknown as CartItem[], catalog, target);
@@ -215,9 +227,9 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
-    const currentSub = (await stripe.subscriptions.retrieve(
-      subscriptionId,
-    )) as unknown as SubscriptionRaw;
+    const currentSub = (await stripe.subscriptions.retrieve(subscriptionId, {
+      expand: ['discounts'],
+    })) as unknown as SubscriptionRaw;
     // The plan's item: a storage pack's (CHAT-18) stays as it is.
     const itemId = planItemOf(currentSub.items.data)?.id;
 
@@ -270,7 +282,10 @@ export async function PATCH(req: NextRequest) {
           cancel_at_period_end: false,
           proration_behavior: 'none',
           payment_behavior: 'error_if_incomplete',
-          ...(promotionCodeId ? { discounts: [{ promotion_code: promotionCodeId }] } : {}),
+          // A code it holds already (the trial's first-month offer) stays as it is.
+          ...(promotionCodeId && !holdsPromotionCode(currentSub, promotionCodeId)
+            ? { discounts: [{ promotion_code: promotionCodeId }] }
+            : {}),
           metadata: { plan_id: change.planId, organization_id: org.id },
         })) as unknown as SubscriptionRaw;
       } catch (err) {

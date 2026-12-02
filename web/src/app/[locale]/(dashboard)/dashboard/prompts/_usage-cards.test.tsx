@@ -9,6 +9,7 @@ import {
   PromptUsageCards,
   countByStatus,
   locationQuotaFromUsage,
+  locationsLeftOnPlan,
   locationsWarning,
   planEnded,
   matchesStatusFilter,
@@ -191,7 +192,7 @@ describe('PromptUsageCards', () => {
     expect(onFilter).toHaveBeenLastCalledWith('new');
   });
 
-  it('leaves the prompts waiting for a spot out of the paused count, as they have a filter', () => {
+  it('leaves the prompts waiting (plan full) out of the paused count, as they have a filter', () => {
     const waiting = { isActive: false, createdAt: '2026-10-01T00:00:00.000Z', waitingSince: 'x' };
     act(() => {
       root.render(
@@ -325,6 +326,45 @@ describe("the menu's Plan & usage and Show usage", () => {
   });
 });
 
+describe('the prompt locations left on the plan, under the title', () => {
+  it("counts what the plan's limit leaves, and 0 when full or over", () => {
+    expect(locationsLeftOnPlan({ status: 'ready', usage: summary() })).toBe(4);
+    expect(
+      locationsLeftOnPlan({
+        status: 'ready',
+        usage: summary({ account: { activePrompts: 50, brands: 1, locationsUsed: 52 } }),
+      }),
+    ).toBe(0);
+  });
+
+  it('says nothing with no limit, once the plan ended, or before the counts are read', () => {
+    expect(
+      locationsLeftOnPlan({
+        status: 'ready',
+        usage: summary({
+          plan: { key: 'self_hosted', name: 'Self-Hosted', locationLimit: null, cta: null },
+        }),
+      }),
+    ).toBeNull();
+    expect(
+      locationsLeftOnPlan({
+        status: 'ready',
+        usage: summary({
+          plan: {
+            key: 'starter',
+            name: 'Starter plan',
+            locationLimit: 50,
+            cta: 'choose_plan',
+            ended: true,
+          },
+        }),
+      }),
+    ).toBeNull();
+    expect(locationsLeftOnPlan({ status: 'loading' })).toBeNull();
+    expect(locationsLeftOnPlan({ status: 'error' })).toBeNull();
+  });
+});
+
 describe('locationQuotaFromUsage', () => {
   it('gives the Add Prompt dialog the same limit and usage as the cards', () => {
     expect(locationQuotaFromUsage(summary())).toEqual({
@@ -392,7 +432,7 @@ describe('the table status filter', () => {
     });
   });
 
-  it('reads a prompt waiting for a spot as Waiting, apart from the paused and the tracked', () => {
+  it('reads a prompt waiting (plan full) as Waiting, apart from the paused and the tracked', () => {
     const waiting = { isActive: false, createdAt: old, waitingSince: '2026-10-17T09:00:00.000Z' };
     expect(promptStatus(waiting, now)).toBe('waiting');
     expect(promptStatus({ ...waiting, waitingSince: null }, now)).toBe('paused');
@@ -429,5 +469,35 @@ describe('the table status filter', () => {
       'paused-today',
       'good',
     ]);
+  });
+});
+
+describe('tracking slots per platform (00564)', () => {
+  it('shows each platform’s slots, amber near full and red when full, with Add slots', () => {
+    render({
+      status: 'ready',
+      usage: summary({
+        plan: { key: 'growth', name: 'Growth plan', locationLimit: 300, cta: 'add_more' },
+        slots: [
+          { platform: 'chatgpt-web', used: 120, limit: 250 },
+          { platform: 'gemini-web', used: 230, limit: 250 },
+          { platform: 'claude-web', used: 300, limit: 300 },
+        ],
+      }),
+    });
+    const meters = container.querySelector('[data-slot="slot-meters"]')!;
+    expect(meters.textContent).toContain('Slots');
+    expect(meters.textContent).toContain('ChatGPT120 / 250');
+    expect(meters.querySelector('a')?.getAttribute('href')).toContain('#plan-add-ons');
+    const tone = (platform: string) =>
+      meters.querySelector(`[data-platform="${platform}"] .tabular-nums`)!.className;
+    expect(tone('chatgpt-web')).not.toMatch(/amber|red/);
+    expect(tone('gemini-web')).toMatch(/amber/);
+    expect(tone('claude-web')).toMatch(/red/);
+  });
+
+  it('shows no meters on a plan without slots', () => {
+    render({ status: 'ready', usage: summary() });
+    expect(container.querySelector('[data-slot="slot-meters"]')).toBeNull();
   });
 });

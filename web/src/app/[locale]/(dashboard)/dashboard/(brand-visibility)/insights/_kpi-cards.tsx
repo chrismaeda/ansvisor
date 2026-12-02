@@ -14,6 +14,7 @@ import {
   MessageCircle,
   PieChart,
   Quote,
+  Sigma,
   Smile,
   Target,
   type LucideIcon,
@@ -42,6 +43,8 @@ import {
   rateSamples,
   type RateSample,
 } from './kpi-format';
+import { FormulaDialog, type FormulaSection } from './_formula-dialog';
+import { isFirstMeasurement } from './summary-format';
 
 // ─── Info tooltip ─────────────────────────────────────────────────────────────
 
@@ -110,7 +113,7 @@ export function InfoTip({ content }: { content: string }) {
  * A daily sparkline. Days without a value are skipped; fewer than two
  * points draw nothing. Grey normally, red when the card's change is bad.
  */
-function Sparkline({ values, bad }: { values: (number | null)[]; bad: boolean }) {
+export function Sparkline({ values, bad }: { values: (number | null)[]; bad: boolean }) {
   const points = values
     .map((v, i) => (v === null ? null : { i, v }))
     .filter((p): p is { i: number; v: number } => p !== null);
@@ -181,6 +184,13 @@ interface MetricCardProps {
   footer?: React.ReactNode;
   onClick?: () => void;
   clickLabel?: string;
+  /** Opens Formulas on this card's section; the button's accessible name. */
+  onFormula?: () => void;
+  formulaLabel?: string;
+  /** "Based on N answers · See answers": the answers behind the number. */
+  answers?: { text: string; action: string; label: string; onSee: () => void } | null;
+  /** Compact: a smaller card under the main ones, with less padding and a smaller value. */
+  size?: 'default' | 'compact';
 }
 
 /** One KPI card, as in the v2 mockup: label, value with its change, a line of context, a sparkline. */
@@ -197,10 +207,16 @@ export function MetricCard({
   footer,
   onClick,
   clickLabel,
+  onFormula,
+  formulaLabel,
+  answers,
+  size = 'default',
 }: MetricCardProps) {
   const clickable = typeof onClick === 'function';
+  const compact = size === 'compact';
   return (
     <Card
+      data-kpi-size={compact ? 'compact' : undefined}
       onClick={onClick}
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
@@ -216,7 +232,8 @@ export function MetricCard({
           : undefined
       }
       className={cn(
-        'group flex min-w-0 flex-col gap-1.5 rounded-xl px-4 pt-3.5 pb-2.5',
+        'group flex min-w-0 flex-col rounded-xl px-4',
+        compact ? 'gap-1 pt-2.5 pb-2' : 'gap-1.5 pt-3.5 pb-2.5',
         clickable &&
           'cursor-pointer transition-colors hover:border-foreground/30 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
       )}
@@ -227,6 +244,23 @@ export function MetricCard({
           {label}
         </span>
         <InfoTip content={tooltip} />
+        {onFormula && (
+          <button
+            type="button"
+            aria-label={formulaLabel}
+            title={formulaLabel}
+            data-slot="kpi-formula"
+            // Inside a clickable card: open Formulas, not the card's own page.
+            onClick={(e) => {
+              e.stopPropagation();
+              onFormula();
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="inline-flex items-center rounded-sm text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Sigma className="h-3 w-3" aria-hidden />
+          </button>
+        )}
         <span className="flex-1" />
         <span className="relative flex h-4 w-4 items-center justify-center">
           <Icon
@@ -244,7 +278,12 @@ export function MetricCard({
         </span>
       </div>
       <div className="flex items-baseline gap-2">
-        <span className="text-[28px] font-semibold leading-tight tracking-tight tabular-nums">
+        <span
+          className={cn(
+            'font-semibold leading-tight tracking-tight tabular-nums',
+            compact ? 'text-xl' : 'text-[28px]',
+          )}
+        >
           {value}
         </span>
         {unit && <span className="text-sm text-muted-foreground tabular-nums">{unit}</span>}
@@ -267,6 +306,26 @@ export function MetricCard({
       ) : (
         <Sparkline values={spark ?? []} bad={delta?.tone === 'bad'} />
       )}
+      {answers && (
+        <div className="-mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+          <span className="truncate">{answers.text}</span>
+          <span aria-hidden>·</span>
+          <button
+            type="button"
+            aria-label={answers.label}
+            data-slot="kpi-see-answers"
+            // Inside a clickable card: open the answers, not the card's own action.
+            onClick={(e) => {
+              e.stopPropagation();
+              answers.onSee();
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="shrink-0 rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {answers.action}
+          </button>
+        </div>
+      )}
     </Card>
   );
 }
@@ -284,17 +343,21 @@ interface KpiRowsProps {
   competitors: CompetitorComparisonData | null;
   comparison: PromptComparison | null;
   series: KpiSeriesDay[] | null;
-  /** Visibility's breakdown; Mentions opens its own page. */
-  onBreakdown: (metric: 'visibility') => void;
+  /**
+   * Visibility's breakdown (Mentions opens its own page), or on its Answers
+   * tab the answers behind Visibility or Mentions.
+   */
+  onBreakdown: (metric: 'visibility' | 'mentions', tab?: 'answers') => void;
   onNavigate: (path: string) => void;
   /** The Mentions page on the same range and filters, for the Mentions and Net sentiment cards. */
   mentionsHref?: string;
 }
 
 /**
- * The Insights KPI cards (VIS-003): today's five on the first row, the new
- * rates on the second, as in the v2 mockup. Changes are against the previous
- * period; the values themselves cover every prompt in the window.
+ * The Insights KPI cards (VIS-003), as in the approved Visibility mockup: four
+ * larger cards first (Visibility, Mentions, Citations, Net sentiment), then
+ * five smaller ones (Tracked prompts and the rates). Changes are against the
+ * previous period; the values themselves cover every prompt in the window.
  */
 export function KpiRows({
   summary,
@@ -325,7 +388,37 @@ export function KpiRows({
     `${tip} ${t(`sampleTip.${s.of}`, { count: s.count })}`;
   const rateSub = (s: RateSample, sub: React.ReactNode, hasValue = true) =>
     hasValue && low(s) ? t('lowSample', { count: s.count }) : sub;
-  const rateDelta = (s: RateSample, delta: Change | null) => (low(s) ? null : delta);
+  // A brand's first measurement has no earlier period: no card shows a
+  // change, and Tracked prompts no "+N" new prompts (every prompt is new).
+  const first = isFirstMeasurement({ comparison });
+  const changeOf = (delta: Change | null) => (first ? null : delta);
+  const rateDelta = (s: RateSample, delta: Change | null) => (low(s) ? null : changeOf(delta));
+
+  // "How is this calculated?" on each card with a Formulas section: the
+  // dialog opens on that section, with the card's sample size when it has one.
+  const [formula, setFormula] = useState<FormulaSection | null>(null);
+  const formulaFor = (section: FormulaSection, metric: string) => ({
+    onFormula: () => setFormula(section),
+    formulaLabel: t('howCalculated', { metric }),
+  });
+  // "Based on N answers · See answers": the panel's Answers tab, for the
+  // answers each card counts. Nothing to list without any.
+  const seeAnswers = (metric: 'visibility' | 'mentions', count: number, text: string) =>
+    count > 0
+      ? {
+          text,
+          action: t('seeAnswers'),
+          label: t('seeAnswersLabel', { metric: t(metric) }),
+          onSee: () => onBreakdown(metric, 'answers'),
+        }
+      : null;
+  const formulaSamples: Partial<Record<FormulaSection, RateSample>> = {
+    visibility: samples.visibility,
+    sentiment: samples.netSentiment,
+    position: samples.avgPosition,
+    citationRate: samples.citationRate,
+    shareOfVoice: samples.shareOfVoice,
+  };
 
   const own = competitors?.brands.findIndex((b) => b.isOwnBrand) ?? -1;
   const visibilitySub =
@@ -338,7 +431,7 @@ export function KpiRows({
           })
         : null;
   // Under a change, what it is against; nothing without one.
-  const vsPrevious = (change: number | null) => (change === null ? null : t('vsPrevious'));
+  const vsPrevious = (change: number | null) => (change === null || first ? null : t('vsPrevious'));
 
   const quota =
     trackedPrompts && trackedPrompts.quotaLimit !== -1
@@ -360,7 +453,8 @@ export function KpiRows({
 
   return (
     <section aria-label={t('sectionLabel')} className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      {/* The four main cards: one row on wide screens, two by two below. */}
+      <div data-slot="kpi-row-main" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <MetricCard
           label={t('visibility')}
           tooltip={rateTip(t('visibilityTip'), samples.visibility)}
@@ -387,61 +481,43 @@ export function KpiRows({
           }
           spark={trend ? trend.points.map((p) => p.values.you ?? null) : null}
           onClick={() => onBreakdown('visibility')}
+          {...formulaFor('visibility', t('visibility'))}
+          answers={seeAnswers(
+            'visibility',
+            summary.totalResults,
+            t('basedOnAnswers', { count: summary.totalResults }),
+          )}
           clickLabel={t('viewBreakdown', { metric: t('visibility') })}
-        />
-        <MetricCard
-          label={t('trackedPrompts')}
-          tooltip={
-            quota
-              ? t('trackedPromptsTip', {
-                  used: f.number(quota.used),
-                  limit: f.number(quota.limit),
-                })
-              : t('trackedPromptsTipUnlimited')
-          }
-          icon={Layers}
-          value={f.number(trackedPrompts?.activeInPeriod ?? 0)}
-          delta={
-            comparison && comparison.newPrompts > 0
-              ? { text: signedChange(comparison.newPrompts, locale), tone: 'neutral' }
-              : null
-          }
-          sub={trackedSub}
-          quota={
-            quota
-              ? {
-                  ...quota,
-                  label: t('quotaLabel', {
-                    used: f.number(quota.used),
-                    limit: f.number(quota.limit),
-                  }),
-                }
-              : null
-          }
-          onClick={() => onNavigate('/dashboard/prompts')}
-          clickLabel={t('openPrompts')}
         />
         <MetricCard
           label={t('mentions')}
           tooltip={t('mentionsTip')}
           icon={MessageCircle}
           value={f.compact(summary.totalMentions)}
-          delta={upIsGood(summary.mentionsChange, { percent: true, locale })}
+          delta={changeOf(upIsGood(summary.mentionsChange, { percent: true, locale }))}
           sub={vsPrevious(summary.mentionsChange)}
           spark={daily('mentions')}
           onClick={() => onNavigate(mentionsHref)}
           clickLabel={t('openMentions')}
+          {...formulaFor('mentions', t('mentions'))}
+          answers={seeAnswers(
+            'mentions',
+            summary.mentioningResults,
+            t('answersNameYou', { count: summary.mentioningResults }),
+          )}
         />
         <MetricCard
           label={t('citations')}
           tooltip={t('citationsTip')}
           icon={Quote}
           value={f.compact(summary.totalCitations)}
-          delta={upIsGood(summary.citationsChange, { percent: true, locale })}
+          delta={changeOf(upIsGood(summary.citationsChange, { percent: true, locale }))}
           sub={vsPrevious(summary.citationsChange)}
           spark={daily('citations')}
-          onClick={() => onNavigate('/dashboard/citations')}
+          // The card counts the brand's own citations: Citations on Brand.
+          onClick={() => onNavigate('/dashboard/citations?scope=own')}
           clickLabel={t('openCitations')}
+          {...formulaFor('citations', t('citations'))}
         />
         <MetricCard
           label={t('netSentiment')}
@@ -462,16 +538,55 @@ export function KpiRows({
           spark={daily('netSentiment')}
           onClick={() => onNavigate(mentionsHref)}
           clickLabel={t('openSentiment')}
+          {...formulaFor('sentiment', t('netSentiment'))}
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* Five smaller cards under them: one row on wide screens, three and two below. */}
+      <div
+        data-slot="kpi-row-more"
+        className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5"
+      >
         <MetricCard
+          size="compact"
+          label={t('trackedPrompts')}
+          tooltip={
+            quota
+              ? t('trackedPromptsTip', {
+                  used: f.number(quota.used),
+                  limit: f.number(quota.limit),
+                })
+              : t('trackedPromptsTipUnlimited')
+          }
+          icon={Layers}
+          value={f.number(trackedPrompts?.activeInPeriod ?? 0)}
+          delta={
+            comparison && comparison.newPrompts > 0 && !first
+              ? { text: signedChange(comparison.newPrompts, locale), tone: 'neutral' }
+              : null
+          }
+          sub={trackedSub}
+          quota={
+            quota
+              ? {
+                  ...quota,
+                  label: t('quotaLabel', {
+                    used: f.number(quota.used),
+                    limit: f.number(quota.limit),
+                  }),
+                }
+              : null
+          }
+          onClick={() => onNavigate('/dashboard/prompts')}
+          clickLabel={t('openPrompts')}
+        />
+        <MetricCard
+          size="compact"
           label={t('coverage')}
           tooltip={t('coverageTip')}
           icon={Target}
           value={pct(coverage?.value ?? null)}
-          delta={upIsGood(coverage?.change ?? null, { locale })}
+          delta={changeOf(upIsGood(coverage?.change ?? null, { locale }))}
           // Coverage counts prompts, and its line already gives them.
           sub={
             coverage
@@ -482,8 +597,10 @@ export function KpiRows({
               : null
           }
           spark={daily('coverage')}
+          {...formulaFor('coverage', t('coverage'))}
         />
         <MetricCard
+          size="compact"
           label={t('shareOfVoice')}
           tooltip={rateTip(t('shareOfVoiceTip'), samples.shareOfVoice)}
           icon={PieChart}
@@ -494,8 +611,10 @@ export function KpiRows({
           )}
           sub={rateSub(samples.shareOfVoice, t('shareOfVoiceSub'), !!sov)}
           spark={daily('shareOfVoice')}
+          {...formulaFor('shareOfVoice', t('shareOfVoice'))}
         />
         <MetricCard
+          size="compact"
           label={t('avgPosition')}
           tooltip={rateTip(t('avgPositionTip'), samples.avgPosition)}
           icon={ListOrdered}
@@ -503,8 +622,10 @@ export function KpiRows({
           delta={rateDelta(samples.avgPosition, lowerIsGood(summary.avgPositionChange, locale))}
           sub={rateSub(samples.avgPosition, t('avgPositionSub'), summary.avgPosition !== null)}
           spark={daily('avgPosition')}
+          {...formulaFor('position', t('avgPosition'))}
         />
         <MetricCard
+          size="compact"
           label={t('citationRate')}
           tooltip={rateTip(t('citationRateTip'), samples.citationRate)}
           icon={Link2}
@@ -512,8 +633,18 @@ export function KpiRows({
           delta={rateDelta(samples.citationRate, upIsGood(summary.citationRateChange, { locale }))}
           sub={rateSub(samples.citationRate, t('citationRateSub'), summary.citationRate !== null)}
           spark={daily('citationRate')}
+          {...formulaFor('citationRate', t('citationRate'))}
         />
       </div>
+
+      <FormulaDialog
+        open={formula !== null}
+        onOpenChange={(next) => {
+          if (!next) setFormula(null);
+        }}
+        section={formula}
+        samples={formulaSamples}
+      />
     </section>
   );
 }
