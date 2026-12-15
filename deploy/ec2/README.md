@@ -171,7 +171,7 @@ Create a hosted project in the region you'll run the VM in. Then:
    | Reset password | `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&redirect_to={{ .RedirectTo }}`     |
    | Change email   | `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email_change&redirect_to={{ .RedirectTo }}` |
 
-4. **Authentication → SMTP.** Configure a real provider (SES, Resend, Paubox
+4. **Authentication → SMTP.** Configure a real provider (SES, Resend
    and so on). The built-in sender is rate-limited.
 5. Optional: create a public storage bucket named `brand-logos`.
 6. **Keys**, from Project Settings → API Keys:
