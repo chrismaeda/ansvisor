@@ -24,8 +24,13 @@ export function ForgotPasswordForm() {
     const supabase = createClient();
     const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') ?? window.location.origin;
 
+    // The page the email leads to, after /auth/confirm (where the Reset
+    // password template links, with `redirect_to={{ .RedirectTo }}`) has
+    // verified it. Pointing it at /auth/confirm itself made that second hop
+    // arrive without token_hash and bounce to sign-in, so the person was
+    // signed in but never saw the form to choose a new password.
     await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${appUrl}/auth/confirm?next=/reset-password`,
+      redirectTo: `${appUrl}/reset-password`,
     });
 
     // Always show the generic success state regardless of whether the email is
