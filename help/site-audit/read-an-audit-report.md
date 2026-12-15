@@ -1,15 +1,15 @@
 ---
 title: Read a site audit report
 route: /dashboard/audit
-keywords: [audit report, audit score, signals, audit categories, grade, readability, first person, score range, evidence level, formula, llms.txt, AI bot access, robots.txt, firewall, JavaScript, server-side rendering, AI Overviews, AI Mode, Googlebot, Mark fixed]
-synonyms: [audit results, page score, what failed, E-E-A-T score, Flesch, Ateşman, reading score, score changed, plus or minus, score margin, strong evidence, likely helps, hygiene, informational, category weights, how the score is calculated, llms.txt score, GPTBot blocked, ClaudeBot blocked, PerplexityBot blocked, Cloudflare blocks AI bots, CDN blocks crawlers, WAF, client-side rendering, JS rendering, SSR, prerender, hidden content, Google AI eligibility, noindex, nosnippet, max-snippet, data-nosnippet, X-Robots-Tag, can't verify, Search Console, generative AI features, dateModified, lastmod]
+keywords: [audit report, audit score, target prompts, Aim at this page, Track, signals, audit categories, grade, readability, first person, score range, evidence level, formula, llms.txt, AI bot access, robots.txt, firewall, JavaScript, server-side rendering, AI Overviews, AI Mode, Googlebot, Mark fixed, AnsvisorBot]
+synonyms: [audit results, page score, does the page answer the prompt, prompts for this page, which prompts target this page, prompt target URL, what failed, E-E-A-T score, Flesch, Ateşman, reading score, score changed, plus or minus, score margin, strong evidence, likely helps, hygiene, informational, category weights, how the score is calculated, llms.txt score, GPTBot blocked, ClaudeBot blocked, PerplexityBot blocked, Cloudflare blocks AI bots, CDN blocks crawlers, WAF, client-side rendering, JS rendering, SSR, prerender, hidden content, Google AI eligibility, noindex, nosnippet, max-snippet, data-nosnippet, X-Robots-Tag, can't verify, Search Console, generative AI features, dateModified, lastmod]
 plan: all
-updated: 2026-12-01
-last_checked: 2026-12-01
+updated: 2026-12-14
+last_checked: 2026-12-14
 owner: Cihan
 app_version: 0.3.0
 approved: true
-sources: [docs/guides/site-audit.mdx]
+sources: [docs/guides/site-audit.mdx, docs/guides/ansvisor-bot.mdx]
 ---
 Each audit has its own report. It opens right after you run an audit, or from a row on the **Pages** tab. It scores the page out of 100, breaks the score down by category and lists every signal checked. The icons at the top re-run the audit on the same page or, for admins and managers, delete it; **Delete audit** can't be undone.
 
@@ -26,6 +26,18 @@ The gauge shows the page's score out of 100 and a grade: **Good** (70 and above)
 - **Authority** (20%): whether it reads as expert and sourced, such as author byline, citations, statistics and freshness.
 - **E-E-A-T** (20%): experience, expertise and trust, such as case studies and author credentials.
 - **Trust** (10%): crawl-time basics such as AI bot access, HTTPS, canonical URL and meta description. **llms.txt presence** is listed here for information only.
+
+## Your next goal
+
+Under the category bars, a dark card names the fixes that would lift your score most, such as **Fix 3 E-E-A-T issues to reach 60**: up to three issues in one category, the biggest first, and the total score once they're fixed. **See the fixes** shows only the issues and scrolls to that category. A partial audit, or one with nothing left to fix, has no goal.
+
+## Target prompts
+
+Under the score, **Target prompts** shows the questions people ask AI that this page should answer. **Aimed at this page · tracked** lists your tracked prompts linked to the page, or for which it's the closest page to their words. **Does the page answer it** reads the page this audit fetched: **Yes** when one section has most of the prompt's words, named by its heading; **Partly** when the page has about half of them, or they're only in the menu or footer; **No** when they aren't there. It lists the missing words, and **How to answer it** gives advice for your kind of site. **Visibility (7 days)** shows the answers naming your brand out of all answers, and fills in as tracking runs. An audit from before this feature shows **Audit again to see**.
+
+## Track a suggestion or aim a prompt
+
+**Suggested · not tracked yet** lists suggestions from **Prompt Suggestions** that fit the page's headings or title, or for a store its catalog labels, with **Why this page** and **Demand**: **High**, **Medium** or **Low**, compared with the other suggestions there. It's a rough guess until you track the prompt. **Track** adds one to your tracked prompts and links it to the page; it counts toward your plan's prompt limit, and when the plan is full it waits for a spot. **Aim at this page** links one of your other tracked prompts to the page. Admins and managers can track and aim; members see the lists.
 
 ## How the score is worked out
 
@@ -92,6 +104,10 @@ The finding shows the score with its formula and language, then its parts: words
 **AI bot access** checks robots.txt for GPTBot, OAI-SearchBot, ChatGPT-User, PerplexityBot, ClaudeBot and Google-Extended, then asks the page once as each of the first five, to catch a CDN or firewall that turns them away. Open it to see each bot's answer: the page's status, such as 200 or 403, **robots.txt** when robots.txt keeps it out, or **Allowed**. Google-Extended has no crawler of its own, so only robots.txt counts for it.
 
 A bot robots.txt keeps out, by name or with "User-agent: *", fails. A bot only your CDN or firewall refuses warns: a firewall that checks a crawler's own addresses can still let the real one in. A slow answer isn't a block. If every bot asked gets in, it passes, even when robots.txt only has "User-agent: *". If your site refuses Ansvisor's own request, robots.txt decides, and one that doesn't name the AI bots warns.
+
+## Let Ansvisor's own request in
+
+Ansvisor's own request in **AI bot access**, like its other reads of your site, comes as AnsvisorBot. When your firewall or CDN turns it away, the AI bots can't be tested. The AnsvisorBot page in Ansvisor's documentation shows how to let it in through robots.txt, Cloudflare or another firewall.
 
 ## Main text without JavaScript
 

@@ -498,6 +498,25 @@ describe('Sidebar', () => {
       });
       expect(aside().className).toContain('w-16');
     });
+
+    it('opens when Tab brings the focus in, not when a closing panel hands it back', async () => {
+      useSidebarStore.setState({ isCollapsed: true });
+      await render();
+      const link = container.querySelector<HTMLElement>('a[href="/dashboard/action-center"]')!;
+      // The action drawer closes on a click and gives its focus back.
+      await act(async () => {
+        document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        link.focus();
+      });
+      expect(aside().className).toContain('w-16');
+
+      await act(async () => link.blur());
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        link.focus();
+      });
+      expect(aside().className).toContain('w-60');
+    });
   });
   describe('Agent Center', () => {
     const render = (chatOn: boolean, hidden: string[] = []) =>
@@ -540,6 +559,8 @@ describe('Sidebar', () => {
       ).toBeNull();
       expect(container.querySelector('[data-slot="sidebar-chat-menu"]')).toBeNull();
       expect(container.querySelector('aside')?.className).toContain('w-60');
+      // Its hovers use the menu's own cream (globals.css, `menu-surface`).
+      expect(container.querySelector('aside')?.className).toContain('menu-surface');
     });
 
     it('is locked as Chat is, on a plan without Chat', async () => {
@@ -566,7 +587,7 @@ describe('Sidebar', () => {
   // Ads (ADS-01), in development: only with ADS_ENABLED on, as the layout
   // hands it down; there, an item like the others, with an outlined New pill.
   describe('Ads', () => {
-    const render = (adsOn: boolean | null, hidden: string[] = []) =>
+    const render = (adsOn: boolean | null, hidden: string[] = [], earlyAccess = false) =>
       act(async () => {
         const sidebar = (
           <MenuAccessProvider hidden={hidden} canManageMenus={false}>
@@ -575,7 +596,13 @@ describe('Sidebar', () => {
         );
         root.render(
           <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-            {adsOn === null ? sidebar : <AdsProvider enabled={adsOn}>{sidebar}</AdsProvider>}
+            {adsOn === null ? (
+              sidebar
+            ) : (
+              <AdsProvider enabled={adsOn} earlyAccess={earlyAccess}>
+                {sidebar}
+              </AdsProvider>
+            )}
           </NextIntlClientProvider>,
         );
       });
@@ -601,6 +628,21 @@ describe('Sidebar', () => {
         a.getAttribute('href'),
       );
       expect(items.indexOf('/dashboard/ads')).toBe(items.indexOf('/dashboard/mentions') + 1);
+    });
+
+    it('stays on the menu with Ads off on the cloud, marked Early access (owner, 2026-12-05)', async () => {
+      await render(false, [], true);
+      const ads = link('/dashboard/ads');
+      expect(ads?.textContent).toBe('AdsEarly access');
+      expect(ads?.querySelector('[data-slot="new-pill"]')?.textContent).toBe('Early access');
+      // Hidden by the viewer's menu, it goes as with Ads on.
+      await render(false, ['ads'], true);
+      expect(link('/dashboard/ads')).toBeNull();
+    });
+
+    it('says New, not Early access, once Ads is on', async () => {
+      await render(true, [], true);
+      expect(link('/dashboard/ads')?.textContent).toBe('AdsNew');
     });
 
     it('is the current page on its page', async () => {
@@ -829,6 +871,20 @@ describe('Sidebar', () => {
       const title = container.querySelector('[data-nav-group="Analytics"]')!;
       expect(title.tagName).toBe('DIV');
       expect(title.textContent).toBe('Analytics');
+      // Under each title, a quieter line says what the group helps a team do.
+      expect(container.querySelector('[data-nav-group-hint="Analytics"]')?.textContent).toBe(
+        'Track · measure · discover',
+      );
+      expect(container.querySelector('[data-nav-group-hint="Execution"]')?.textContent).toBe(
+        'Act · improve · win',
+      );
+      // Near-black and semibold in light mode (option D), grey in dark; the hint stays grey.
+      expect(title.className).toContain('text-foreground');
+      expect(title.className).toContain('font-semibold');
+      expect(title.className).toContain('dark:text-muted-foreground');
+      expect(container.querySelector('[data-nav-group-hint="Analytics"]')!.className).toContain(
+        'text-muted-foreground',
+      );
       // No chevron, nothing to press.
       expect(title.querySelector('svg')).toBeNull();
       expect(container.querySelector('button[data-nav-group]')).toBeNull();

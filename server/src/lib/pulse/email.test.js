@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { forgetMessages } from '../i18n.js';
@@ -123,8 +122,8 @@ describe('renderPulseEmail', () => {
       settingsUrl: 'https://example.com/settings',
     });
 
-    expect(html).toContain('color:#059669;">▲ 0 pts vs the 7 days before</div>');
-    expect(html).not.toContain('color:#dc2626;">▼ 0');
+    expect(html).toContain('color:#067647;">▲ 0 pts vs the 7 days before</div>');
+    expect(html).not.toContain('color:#B42318;">▼ 0');
   });
 
   // D1/D2/D4 (metric dictionary): the score is points out of 100, the trend
@@ -166,6 +165,21 @@ describe('renderPulseEmail', () => {
       settingsUrl: 'https://example.com/settings',
     }).html;
     expect(one).toContain('>1 prompt with answers in the last 7 days</div>');
+  });
+
+  it('leaves Positive sentiment out when staff turned the brand’s sentiment off', () => {
+    const render = (kpis) =>
+      renderPulseEmail({
+        brandName: 'Acme',
+        metrics: { ...metrics, kpis: { ...metrics.kpis, ...kpis } },
+        insightsUrl: 'https://example.com/insights',
+        settingsUrl: 'https://example.com/settings',
+      }).html;
+
+    expect(render({})).toContain('>Positive sentiment</div>');
+    const off = render({ sentimentPct: null, sentimentChange: null });
+    expect(off).not.toContain('Positive sentiment');
+    expect(off).toContain('>Prompts with a mention</div>');
   });
 
   it('says the period of every week-on-week highlight and warning', () => {
@@ -230,6 +244,77 @@ describe('renderPulseEmail', () => {
     expect(html).not.toContain('Open Insights');
     expect(html).not.toContain('Brand Visibility');
   });
+
+  const LOST = {
+    asOf: '2026-12-07',
+    losses: 5,
+    prompts: 4,
+    lastWeekLost: 3,
+    regained: 1,
+    rival: { name: 'North<bound>', count: 2 },
+    top: [
+      {
+        text: 'best <cold> brew',
+        platform: 'chatgpt-web',
+        kind: 'gone',
+        before: 2,
+        now: null,
+        rival: 'North<bound>',
+      },
+      {
+        text: 'oat latte',
+        platform: 'gemini-web',
+        kind: 'dropped',
+        before: 1,
+        now: 3,
+        rival: null,
+      },
+      {
+        text: 'decaf',
+        platform: 'perplexity-web',
+        kind: 'dropped',
+        before: null,
+        now: null,
+        rival: null,
+      },
+    ],
+  };
+
+  it('lists the week’s lost spots in a weekly pulse, with who took them and a link', () => {
+    const { html } = renderPulseEmail({
+      brandName: 'Acme',
+      metrics: { ...metrics, lost: LOST },
+      insightsUrl: 'https://app.example.com/dashboard/insights',
+      settingsUrl: 'https://example.com/settings',
+    });
+    const text = html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+
+    expect(text).toContain('↘ Lost this week');
+    expect(text).toContain('You lost 5 spots in AI answers, on 4 prompts.');
+    expect(text).toContain('North&lt;bound&gt; took the most: 2 spots.');
+    expect(text).toContain('1 of the 3 spots lost the week before are back.');
+    expect(text).toContain(
+      '“best &lt;cold&gt; brew” on ChatGPT: no longer names you · North&lt;bound&gt; took your place',
+    );
+    expect(text).toContain('“oat latte” on Gemini: from #1 to #3');
+    expect(text).toContain('“decaf” on Perplexity: names you lower');
+    expect(text).toContain('…and 2 more');
+    expect(html).toContain('href="https://app.example.com/dashboard/insights/lost"');
+    expect(html).not.toContain('<cold>');
+  });
+
+  it('leaves Lost this week out of a daily pulse, and out when nothing was lost', () => {
+    const render = (extra) =>
+      renderPulseEmail({
+        brandName: 'Acme',
+        metrics: { ...metrics, ...extra },
+        insightsUrl: 'https://app.example.com/dashboard/insights',
+        settingsUrl: 'https://example.com/settings',
+      }).html;
+    expect(render({ windowDays: 1, lost: LOST })).not.toContain('Lost this week');
+    expect(render({ lost: null })).not.toContain('Lost this week');
+    expect(render({})).not.toContain('Lost this week');
+  });
 });
 
 describe('campaign tags', () => {
@@ -288,10 +373,7 @@ describe('the Pulse in the reader’s language (LOC-008)', () => {
   });
 
   it('writes the words and numbers in German, English where German has no text', () => {
-    const file = path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '../../../messages/de.json',
-    );
+    const file = path.join(process.env.ANSVISOR_TEST_MESSAGES_DIR, 'de.json');
     fs.writeFileSync(
       file,
       JSON.stringify({

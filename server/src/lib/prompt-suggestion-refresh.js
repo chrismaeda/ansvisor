@@ -20,6 +20,12 @@ import {
 import { RELEVANCE_SCALE, ratingCostUsd, toRelevance } from './suggestion-relevance.js';
 import { yearRule } from './current-year.js';
 import { isLiveBusinessHubRow } from './business-hub/topic-prompts.js';
+import {
+  FUNNEL_STAGES,
+  funnelStageOf,
+  stagePartLine,
+  stageRule,
+} from './suggestion-funnel-stage.js';
 
 export async function loadSuggestionContext(brandId) {
   const [
@@ -156,8 +162,15 @@ const MIN_SUGGESTIONS = 15;
 export const SUGGESTIONS_PER_REFRESH = 100;
 export const SUGGESTIONS_ON_SMALL_PLANS = 50;
 
-/** How many suggestions a refresh writes on the plan (SUGGESTIONS_PER_REFRESH). */
+/**
+ * How many suggestions a refresh writes on the plan (SUGGESTIONS_PER_REFRESH).
+ * A free trial, with a card or without (plan-guard's `trial` and
+ * `noCardTrial` marks), gets the full list whatever it tracks: the trial's
+ * day-2 e-mail (lifecycle-emails/day-2-ideas.js) shows the 100 ideas
+ * (owner, 2026-12-08).
+ */
 export function suggestionTarget(plan) {
+  if (plan?.trial === true || plan?.noCardTrial === true) return SUGGESTIONS_PER_REFRESH;
   const max = plan?.limits?.maxPrompts;
   return typeof max === 'number' && max > 0 && max <= SUGGESTIONS_ON_SMALL_PLANS
     ? SUGGESTIONS_ON_SMALL_PLANS
@@ -290,6 +303,33 @@ const ratedSuggestionSchema = z.object({
     .max(SUGGESTIONS_PER_CALL),
 });
 
+/**
+ * A "balanced" refresh's suggestions (suggestion-funnel-stage.js) also say
+ * the funnel stage each was written for.
+ */
+function withStage(schema) {
+  return z.object({
+    suggestions: z
+      .array(
+        schema.shape.suggestions.element.extend({
+          stage: z
+            .enum(FUNNEL_STAGES)
+            .describe('The funnel stage this prompt was written for: learn, compare or choose'),
+        }),
+      )
+      .min(MIN_SUGGESTIONS)
+      .max(SUGGESTIONS_PER_CALL),
+  });
+}
+const stagedNewSuggestionSchema = withStage(newSuggestionSchema);
+const stagedRatedSuggestionSchema = withStage(ratedSuggestionSchema);
+
+/** The schema a part's answer takes: with relevance when it is rated, a stage when balanced. */
+function suggestionSchema({ rate, stage }) {
+  if (stage === 'balanced') return rate ? stagedRatedSuggestionSchema : stagedNewSuggestionSchema;
+  return rate ? ratedSuggestionSchema : newSuggestionSchema;
+}
+
 const SUGGESTION_TTL_HOURS = 48;
 
 /** Model calls one part of a refresh may make (withRetry's attempts). */
@@ -341,11 +381,18 @@ async function settleRating(log, reservation, { modelId, attempts, usage }) {
  * then `target` suggestions are asked for in parts of SUGGESTIONS_PER_CALL,
  * side by side (generatePart), each with its share of the data and its own
  * lean (PART_FOCUS). A part that fails is left out as long as one wrote a
- * list; with none, the first failure is thrown.
+ * list; with none, the first failure is thrown. `language`, a code the
+ * person picked for this refresh, is the one they are written in; without
+ * it, the brand's. `stage`, a funnel stage or "balanced" the person picked
+ * (suggestion-funnel-stage.js), shapes how they are asked; without it, the
+ * parts mix every intent, as before.
  */
-async function generateSuggestions(brandId, { orgId, log, target = SUGGESTIONS_PER_REFRESH }) {
+async function generateSuggestions(
+  brandId,
+  { orgId, log, target = SUGGESTIONS_PER_REFRESH, language, stage },
+) {
   const ctx = await loadSuggestionContext(brandId);
-  const langName = getLanguageName(ctx.brand.language);
+  const langName = getLanguageName(language || ctx.brand.language);
 
   // Real Search Console demand (#648) — [] for brands without GSC, which
   // keeps every prompt block below byte-identical to the pre-GSC behavior.
@@ -385,6 +432,7 @@ async function generateSuggestions(brandId, { orgId, log, target = SUGGESTIONS_P
         aiModel,
         part,
         parts,
+        stage,
         gscCandidates: partOf(gscCandidates, part, parts),
         gaCandidates: partOf(gaCandidates, part, parts),
         catalogCandidates: partOf(catalogCandidates, part, parts),
@@ -426,6 +474,7 @@ async function generatePart({
   aiModel,
   part,
   parts,
+  stage,
   gscCandidates,
   gaCandidates,
   catalogCandidates,
@@ -442,6 +491,7 @@ ${yearRule()}
 - Every suggestion must be distinct: no two may be rephrasings of the same question.
 - Each prompt: 30-100 chars, generic, no brand names, written in ${langName}.
 - Group each prompt under a short topic label (2-4 words). Reuse existing topic labels when they fit; otherwise create a clean new one.
+- Write each new topic label and each reason in ${langName} too, like the prompt, even though these instructions are in English. Reuse an existing topic label as it is written.
 - Pick prompts where the brand could realistically appear AND where its competitors are already getting cited.
 - Volume bias: prioritize prompt ideas that resemble (in topic and intent) the HIGH-volume prompts already tracked. Avoid suggesting prompts close in topic to LOW-volume ones unless there is a strong competitor gap.
 - estVolume must be a realistic monthly AI search volume; calibrate it against the volume samples shown — do not output flat round numbers like 1000 for everything.
@@ -451,15 +501,23 @@ ${yearRule()}
 - relevance: a whole number 0-${RELEVANCE_SCALE}. ${RELEVANCE_SCALE} = the brand's core offering, 6 = adjacent but a realistic fit, below 6 = off its business. Be strict.`
       : ''
   }
-- Diversity: mix comparison, how-to, best-of, recommendation, and problem-solving intents.${
+${
+  stage
+    ? stageRule(stage)
+    : '- Diversity: mix comparison, how-to, best-of, recommendation, and problem-solving intents.'
+}${
     parts > 1
       ? `
-- This is part ${part + 1} of ${parts} of one list, written side by side. Most of this part's prompts are ${PART_FOCUS[part % PART_FOCUS.length]}; the other parts cover the other kinds.`
+${
+  stage
+    ? stagePartLine(stage, part, parts)
+    : `- This is part ${part + 1} of ${parts} of one list, written side by side. Most of this part's prompts are ${PART_FOCUS[part % PART_FOCUS.length]}; the other parts cover the other kinds.`
+}`
       : ''
   }${
     gscCandidates.length
       ? `
-- REAL SEARCH DEMAND: a list of actual Google Search Console queries for this brand is provided — proven demand the brand does not track yet. Derive at least ${Math.min(MIN_FROM_SEARCH_CONSOLE, gscCandidates.length)} suggestions from those queries: rephrase each raw query as a natural question a user would ask an AI assistant, preserving its intent exactly (never invent a different topic). For each such suggestion set sourceQuery to the EXACT original query string, verbatim. Never set sourceQuery on suggestions that did not come from that list.`
+- REAL SEARCH DEMAND: a list of actual Google Search Console queries for this brand is provided — proven demand the brand does not track yet. Derive at least ${Math.min(MIN_FROM_SEARCH_CONSOLE, gscCandidates.length)} suggestions from those queries: rephrase each raw query as a natural question a user would ask an AI assistant, preserving its ${stage ? 'subject exactly, asked for the funnel stage' : 'intent exactly'} (never invent a different topic). For each such suggestion set sourceQuery to the EXACT original query string, verbatim. Never set sourceQuery on suggestions that did not come from that list.`
       : ''
   }${
     gaCandidates.length
@@ -578,7 +636,7 @@ Suggest the next ${SUGGESTIONS_PER_CALL} prompts this brand should start trackin
         attempts += 1;
         return generateObject({
           model: aiModel,
-          schema: rate ? ratedSuggestionSchema : newSuggestionSchema,
+          schema: suggestionSchema({ rate, stage }),
           system,
           prompt: userPrompt,
         });
@@ -592,23 +650,39 @@ Suggest the next ${SUGGESTIONS_PER_CALL} prompts this brand should start trackin
   }
 }
 
-async function findOrCreateTopic(brandId, topicName) {
-  if (!topicName) return null;
-  const { data: existing } = await supabaseAdmin
+/** A topic's name as two are compared: case and spacing aside. */
+const topicKey = (name) =>
+  String(name ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+/** Topics read to find the one a suggestion names. */
+const BRAND_TOPICS_READ = 1000;
+
+/**
+ * The brand's topics' ids by name (topicKey), paused ones too. Read only: a
+ * suggestion naming none of them keeps its topic name alone, and that topic
+ * is made only when one of its prompts is added or its opportunity is sent
+ * to the Action Center. Making every topic a list named left brands with
+ * empty topics for suggestions nobody added. A failed read: no ids.
+ */
+async function brandTopicIds(brandId, log) {
+  const { data, error } = await supabaseAdmin
     .from('topics')
-    .select('id')
+    .select('id, name')
     .eq('brand_id', brandId)
-    .ilike('name', topicName)
-    .limit(1)
-    .maybeSingle();
-  if (existing?.id) return existing.id;
-  const { data: created, error } = await supabaseAdmin
-    .from('topics')
-    .insert({ brand_id: brandId, name: topicName, is_active: true })
-    .select('id')
-    .single();
-  if (error) return null;
-  return created?.id ?? null;
+    .limit(BRAND_TOPICS_READ);
+  if (error) {
+    log.warn({ err: error }, 'prompt-suggestions refresh: topics not read');
+    return new Map();
+  }
+  const ids = new Map();
+  for (const topic of data ?? []) {
+    const key = topicKey(topic.name);
+    if (key && !ids.has(key)) ids.set(key, topic.id);
+  }
+  return ids;
 }
 
 /**
@@ -624,8 +698,11 @@ async function findOrCreateTopic(brandId, topicName) {
  * a refresh never removes or rewrites one, a refreshed text one of them has
  * is left out, and they are listed after the batch. One past its 30 days
  * goes with the old batch.
+ *
+ * `keep`: a top-up (suggestion-top-up.js). The old batch stays, listed
+ * after the new rows; a text it has is still refreshed in its row.
  */
-async function replaceNewSuggestions(brandId, generated, log) {
+async function replaceNewSuggestions(brandId, generated, log, { keep = false } = {}) {
   const { data: current, error: currentError } = await supabaseAdmin
     .from('prompt_suggestions')
     .select('*')
@@ -669,7 +746,15 @@ async function replaceNewSuggestions(brandId, generated, log) {
 
   // Only then the rest of the old batch goes; one decided meanwhile stays.
   const refreshed = new Set([...byText.values()].map((row) => row.id));
-  const stale = replaceable.filter((row) => !refreshed.has(row.id)).map((row) => row.id);
+  const rest = replaceable.filter((row) => !refreshed.has(row.id));
+  if (keep) {
+    return [
+      ...new Set(rows.map((row) => byText.get(textKey(row.suggested_text))).filter(Boolean)),
+      ...rest,
+      ...kept,
+    ];
+  }
+  const stale = rest.map((row) => row.id);
   if (stale.length) {
     const { error } = await supabaseAdmin
       .from('prompt_suggestions')
@@ -692,13 +777,25 @@ async function replaceNewSuggestions(brandId, generated, log) {
  * an opportunity (auto-prompt-suggestions.js).
  *
  * @param {string} brandId
- * @param {{ orgId: string, log: import('pino').Logger, plan?: object }} opts
+ * @param {{ orgId: string, log: import('pino').Logger, plan?: object, language?: string, stage?: string }} opts
  *   `plan`: the organization's, when the caller has it; else it is read.
+ *   `language`: the code the suggestions are written in; else the brand's.
+ *   `stage`: the funnel stage they are written for, or "balanced"
+ *   (suggestion-funnel-stage.js); each row then keeps its stage. Without
+ *   it, as before: no stage asked, none kept.
+ *   `keeping`: a top-up (suggestion-top-up.js), the undecided suggestions
+ *   the brand has. They all stay, and the batch writes only the rest of
+ *   the plan's list.
  * @returns {Promise<object[]>} the brand's undecided suggestions now
  */
-export async function refreshBrandSuggestions(brandId, { orgId, log, plan }) {
+export async function refreshBrandSuggestions(
+  brandId,
+  { orgId, log, plan, language, stage, keeping },
+) {
   // The organization's plan sets the list's size; unread, the full list.
   const orgPlan = plan ?? (await getOrgPlan(orgId).catch(() => null));
+  const keep = typeof keeping === 'number';
+  const fullList = suggestionTarget(orgPlan);
   const {
     suggestions,
     gscCandidates,
@@ -709,7 +806,9 @@ export async function refreshBrandSuggestions(brandId, { orgId, log, plan }) {
   } = await generateSuggestions(brandId, {
     orgId,
     log,
-    target: suggestionTarget(orgPlan),
+    target: keep ? Math.max(1, fullList - keeping) : fullList,
+    language,
+    stage,
   });
 
   const expiresAt = new Date(Date.now() + SUGGESTION_TTL_HOURS * 60 * 60 * 1000).toISOString();
@@ -728,11 +827,12 @@ export async function refreshBrandSuggestions(brandId, { orgId, log, plan }) {
   const candidateByProduct = new Map(productCandidates.map((c) => [normalizeQuery(c.product), c]));
   // A suggestion repeating a prompt the brand has is no suggestion.
   const tracked = new Set(trackedTexts.map(promptKey));
+  const topicIds = await brandTopicIds(brandId, log);
 
   const rows = [];
   for (const s of suggestions) {
     if (tracked.has(promptKey(s.text))) continue;
-    const topicId = await findOrCreateTopic(brandId, s.topic);
+    const topicId = topicIds.get(topicKey(s.topic)) ?? null;
     const candidate = s.sourceQuery
       ? candidateByQuery.get(normalizeQuery(s.sourceQuery))
       : undefined;
@@ -814,8 +914,11 @@ export async function refreshBrandSuggestions(brandId, { orgId, log, plan }) {
               : null,
       status: 'new',
       expires_at: expiresAt,
+      // Only when a stage was asked: a refresh without one writes its rows
+      // as before. "Balanced" keeps the stage the model gave each.
+      ...(stage ? { funnel_stage: stage === 'balanced' ? funnelStageOf(s.stage) : stage } : {}),
     });
   }
 
-  return replaceNewSuggestions(brandId, rows, log);
+  return replaceNewSuggestions(brandId, rows, log, { keep });
 }

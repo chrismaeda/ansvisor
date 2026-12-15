@@ -15,6 +15,8 @@ import { Headline } from './_headline';
 import { MentionsOverviewTab } from './_overview';
 import { OverviewKpis } from './_overview-kpis';
 import { PlatformTable } from './_platform-table';
+import { useBrandStore } from '@/stores/use-brand-store';
+import type { Brand } from '@/types';
 
 const getMentionsOverview = vi.fn();
 vi.mock('@/lib/visibility-reads', () => ({
@@ -155,6 +157,13 @@ describe('Headline', () => {
     );
   });
 
+  it('sits on the dark goal card, as Visibility’s summary does, with no shining button', () => {
+    render(<Headline overview={overview} brand="Ansvisor" />);
+    const card = container.querySelector('[data-slot="mentions-headline"]')!;
+    expect(card.hasAttribute('data-goal-card')).toBe(true);
+    expect(card.querySelectorAll('.glow-shine')).toHaveLength(0);
+  });
+
   it('marks a net taken over fewer than 20 mentions as a low sample, with no change', () => {
     render(
       <Headline
@@ -211,6 +220,40 @@ describe('Headline', () => {
     render(<Headline overview={overview} brand="Ansvisor" />);
     expect(askWhy()).toBeNull();
     expect(container.querySelector('p')!.textContent).toContain('Net sentiment is +34');
+  });
+});
+
+/**
+ * A brand whose figures are old (paused, or no run in 36 hours,
+ * lib/brand-freshness): the figures stay, with no change and no mover,
+ * since nothing came in to move them.
+ */
+describe('figures that are old', () => {
+  it('leave the change and the mover out of the summary', () => {
+    render(<Headline overview={overview} brand="Ansvisor" stale />);
+    const [summary] = container.querySelectorAll('p');
+    expect(summary.textContent).toContain('Net sentiment is +34');
+    expect(summary.textContent).not.toContain('↓');
+    expect(summary.textContent).not.toContain('Gemini (−18)');
+    expect(summary.textContent).toContain(
+      'AI usually names Ansvisor next to Profound and Peec AI.',
+    );
+  });
+
+  it('show each figure without its change', () => {
+    render(<OverviewKpis overview={overview} brand="Ansvisor" stale />);
+    const text = container.textContent;
+    expect(text).toContain('times responses named Ansvisor');
+    expect(text).not.toContain('260+30%');
+    expect(text).not.toContain('25.0%+5');
+    expect(text).not.toContain('+34−6');
+  });
+
+  it('show each platform without its change', () => {
+    render(<PlatformTable rows={overview.platforms} stale />);
+    const rows = [...container.querySelectorAll('tbody tr')];
+    expect(rows[1].textContent).toContain('−6');
+    expect(rows[1].textContent).not.toContain('↓ 18');
   });
 });
 
@@ -328,17 +371,51 @@ describe('PlatformTable', () => {
   });
 });
 
+describe('a brand whose sentiment staff turned off (00622)', () => {
+  beforeEach(() => {
+    useBrandStore.setState({
+      brands: [{ id: 'b1', name: 'Ansvisor', sentimentEnabled: false } as Brand],
+      activeBrandId: 'b1',
+    });
+  });
+  afterEach(() => {
+    useBrandStore.setState({ brands: [], activeBrandId: null });
+  });
+
+  it('leaves Net sentiment and the platform behind its change out of the summary', () => {
+    render(<Headline overview={overview} brand="Ansvisor" />);
+    const [summary] = container.querySelectorAll('p');
+    expect(summary.textContent).toBe('AI usually names Ansvisor next to Profound and Peec AI.');
+  });
+
+  it('shows no Net sentiment card', () => {
+    render(<OverviewKpis overview={overview} brand="Ansvisor" />);
+    expect(container.textContent).not.toContain('Net sentiment');
+    expect(container.textContent).toContain('260+30%');
+  });
+
+  it('lists the platforms without sentiment, tint or note', () => {
+    render(<PlatformTable rows={overview.platforms} />);
+    const rows = [...container.querySelectorAll('tbody tr')];
+    expect(container.querySelectorAll('thead th')).toHaveLength(3);
+    expect(rows[1].className).not.toContain('bg-red-50');
+    expect(rows[1].textContent).not.toContain('negative net sentiment');
+    expect(container.textContent).not.toContain('Platforms disagree');
+  });
+});
+
 describe('CompetitorTable', () => {
   it('puts you first, then competitors by mentions and how often they name you too', () => {
     render(<CompetitorTable overview={overview} brand="Ansvisor" />);
     const headers = [...container.querySelectorAll('th')].map((th) => th.textContent);
-    // Responses naming each brand: occurrences aren't kept for competitors.
-    expect(headers).toEqual(['Brand', 'Responses', 'Rate', 'Also names you']);
+    // AI answers naming each brand: occurrences aren't kept for competitors.
+    expect(headers).toEqual(['Brand', 'AI answers', 'Rate', 'Also names you']);
     const rows = [...container.querySelectorAll('tbody tr')].map((r) =>
       [...r.querySelectorAll('td')].map((td) => td.textContent),
     );
-    // The last column asks about competitors: empty for you, not "—".
-    expect(rows[0]).toEqual(['AnsvisorYou', '100', '25.0%', '']);
+    // The last column asks about competitors: a quiet "—" for you, so the
+    // cell doesn't look like data still loading.
+    expect(rows[0]).toEqual(['AnsvisorYou', '100', '25.0%', '—']);
     // Each competitor's mentions that name you too, and their share.
     expect(rows.slice(1)).toEqual([
       ['Profound', '260', '65.0%', '41 · 16%'],
@@ -346,7 +423,8 @@ describe('CompetitorTable', () => {
       ['Peec AI', '90', '22.5%', '36 · 40%'],
     ]);
     // Sentiment is measured toward your brand alone, and shown in the KPI cards.
-    expect(container.textContent).not.toMatch(/Sentiment|—/);
+    expect(container.textContent).not.toMatch(/Sentiment/);
+    expect(headers).toHaveLength(4);
   });
 });
 

@@ -34,11 +34,13 @@ describe('the menu’s sections', () => {
   it('are the menu’s sections, none renamed, in its order', () => {
     expect(MENU_SECTIONS).toEqual([
       'agent',
-      'prompts',
       'insights',
+      // Lost this week, a section of its own under Overview's address (2026-12-09).
+      'insights-lost',
       'mentions',
       'citations',
       'shopping',
+      'prompts',
       'competitors',
       'traffic',
       'ads',
@@ -85,7 +87,7 @@ describe('menus saved before', () => {
       menuSectionsFor(true, false),
     );
     expect([...hidden]).toEqual(['agents']);
-    expect(tabsShown(hidden)).toEqual(['Today', 'Actions', 'Signals', 'History']);
+    expect(tabsShown(hidden)).toEqual(['Playbook', 'Today', 'Actions', 'Signals', 'History']);
   });
 
   it('hide it for a person who hid it, and show it for one shown it over their role', () => {
@@ -117,7 +119,7 @@ describe('menus saved before', () => {
       menuSectionsFor(true, false),
     );
     expect(hidden.has(ALWAYS_ON_SECTION)).toBe(false);
-    expect(tabsShown(hidden)).toEqual(['Today', 'Actions', 'Signals', 'History']);
+    expect(tabsShown(hidden)).toEqual(['Playbook', 'Today', 'Actions', 'Signals', 'History']);
   });
 
   it('keep the work areas as they are: each still names agents', () => {

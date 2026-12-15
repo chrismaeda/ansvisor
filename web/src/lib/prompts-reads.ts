@@ -46,7 +46,7 @@ export const readPromptVolumes = (
 /**
  * How many times a failed volumes read is tried again, at once, before the
  * page says the volumes are unavailable: a first read that hits a blip
- * otherwise left every Volume cell empty and every prompt "not analyzed"
- * until the range was changed. Tracked Prompts, Insights and Similar Topics.
+ * otherwise left every Demand cell empty until the range was changed.
+ * Tracked Prompts.
  */
 export const VOLUME_READ_RETRIES = 1;

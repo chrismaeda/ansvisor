@@ -17,6 +17,8 @@ import { isSubscriptionActive } from '../../config/plans.js';
  * (NOTIFICATION_KIND_SPECS' fallback); choices.test.js checks they agree.
  */
 export const KIND_DEFAULTS = Object.freeze({
+  // On: the line itself is the team's choice, set by an Admin or a Manager (00607).
+  visibility_threshold: 'on',
   critical_action: 'off',
   due_actions: 'weekly',
   weekly_actions: 'weekly',
@@ -25,6 +27,7 @@ export const KIND_DEFAULTS = Object.freeze({
   score_dropped: 'off',
   drafts_review: 'weekly',
   ai_usage: 'on',
+  trial_tips: 'on',
 });
 
 /** A database without 00554 yet: nobody has saved, everyone has the default. */

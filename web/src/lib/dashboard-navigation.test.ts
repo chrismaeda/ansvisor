@@ -9,6 +9,7 @@ import {
   childLinkHref,
   dashboardNavBadge,
   dashboardNavLabelKeys,
+  getDashboardNavGroupHint,
   getDashboardNavGroupLabel,
   getDashboardNavLabel,
   isNavItemActive,
@@ -50,7 +51,6 @@ describe('getDashboardNavLabel', () => {
       'Prompt Suggestions',
       'Topics',
       'Query Fan-outs',
-      'Prompts Insights',
     ]);
     expect(prompts.children?.[2].href).toBe('/dashboard/prompts/topics');
     expect(items.some((item) => item.href === '/dashboard/topics')).toBe(false);
@@ -132,8 +132,8 @@ describe('the Ads item', () => {
 
   it('closes Analytics, right after AI Referral Traffic, before Execution', () => {
     expect(analytics.map((item) => item.title)).toEqual([
-      'Prompts',
       'Visibility',
+      'Prompts',
       'Competitors',
       'AI Referral Traffic',
       'Ads',
@@ -167,13 +167,14 @@ describe('the Visibility group', () => {
   const analytics = dashboardNav.find((group) => group.title === 'Analytics')!.items;
   const brandVisibility = analytics.find((item) => item.title === 'Visibility')!;
 
-  it('gathers Overview, Mentions and Citations, on their old routes', () => {
+  it('gathers Overview, Lost this week, Mentions and Citations, on their own routes', () => {
     expect(brandVisibility).toMatchObject({
       href: '/dashboard/insights',
       requiredFeature: 'basic_insights',
     });
     expect(brandVisibility.children?.map(({ title, href }) => ({ title, href }))).toEqual([
       { title: 'Overview', href: '/dashboard/insights' },
+      { title: 'Lost this week', href: '/dashboard/insights/lost' },
       { title: 'Mentions', href: '/dashboard/mentions' },
       { title: 'Citations', href: '/dashboard/citations' },
       { title: 'Products', href: '/dashboard/shopping' },
@@ -191,24 +192,21 @@ describe('the Visibility group', () => {
         canUse: (feature) => plan && feature === 'shopping_analytics',
       }).map((child) => child.title);
 
-    expect(titles(true, true)).toEqual(['Overview', 'Mentions', 'Citations', 'Products']);
+    const free = ['Overview', 'Lost this week', 'Mentions', 'Citations'];
+    expect(titles(true, true)).toEqual([...free, 'Products']);
     // Off the menu, not locked, for any other brand or plan.
-    expect(titles(false, true)).toEqual(['Overview', 'Mentions', 'Citations']);
-    expect(titles(true, false)).toEqual(['Overview', 'Mentions', 'Citations']);
+    expect(titles(false, true)).toEqual(free);
+    expect(titles(true, false)).toEqual(free);
     // Its own section (menu access), as when it was an item.
-    expect(titles(true, true, ['shopping'])).toEqual(['Overview', 'Mentions', 'Citations']);
+    expect(titles(true, true, ['shopping'])).toEqual(free);
     // Without the gates, a gated entry is left out.
-    expect(visibleNavChildren(brandVisibility).map((child) => child.title)).toEqual([
-      'Overview',
-      'Mentions',
-      'Citations',
-    ]);
+    expect(visibleNavChildren(brandVisibility).map((child) => child.title)).toEqual(free);
     expect(getDashboardNavLabel('Products', translateNav)).toBe('nav.products');
     expect(messages.nav.products).toBe('Products');
   });
 
   it('keeps Visibility on a menu with only Products left on it', () => {
-    const hidden = new Set(['insights', 'mentions', 'citations']);
+    const hidden = new Set(['insights', 'insights-lost', 'mentions', 'citations']);
     const canUse = () => true;
     expect(
       shouldShowDashboardNavItem(brandVisibility, { ecommerce: true }, hidden, false, canUse),
@@ -223,6 +221,9 @@ describe('the Visibility group', () => {
     expect(messages.nav.insights).toBe('Visibility');
     expect(getDashboardNavLabel('Overview', translateNav)).toBe('nav.overview');
     expect(messages.nav.overview).toBe('Overview');
+    expect(getDashboardNavLabel('Lost this week', translateNav)).toBe('nav.lostThisWeek');
+    // The menu's name for Lost: it compares a day, 7 days or 30 days, not only the week.
+    expect(messages.nav.lostThisWeek).toBe('Lost prompts');
     expect(messages.nav.mentions).toBe('Mentions');
     expect(messages.nav.citations).toBe('Citations');
   });
@@ -240,6 +241,10 @@ describe('the Visibility group', () => {
     expect(activeChildHref(brandVisibility.children!, '/dashboard/mentions')).toBe(
       '/dashboard/mentions',
     );
+    // Lost this week's address is under Overview's: the longer one wins.
+    expect(activeChildHref(brandVisibility.children!, '/dashboard/insights/lost')).toBe(
+      '/dashboard/insights/lost',
+    );
     expect(activeChildHref(brandVisibility.children!, '/dashboard/citations')).toBe(
       '/dashboard/citations',
     );
@@ -252,14 +257,16 @@ describe('the Visibility group', () => {
     );
   });
 
-  it('shows the tabs the viewer’s menu keeps, and goes only when all three are off it', () => {
+  it('shows the tabs the viewer’s menu keeps, and goes only when all four are off it', () => {
     const prefs = { ecommerce: false };
     const titles = (hidden: string[]) =>
       visibleNavChildren(brandVisibility, new Set(hidden)).map((child) => child.title);
 
-    expect(titles([])).toEqual(['Overview', 'Mentions', 'Citations']);
-    expect(titles(['mentions'])).toEqual(['Overview', 'Citations']);
-    expect(titles(['insights', 'mentions'])).toEqual(['Citations']);
+    expect(titles([])).toEqual(['Overview', 'Lost this week', 'Mentions', 'Citations']);
+    expect(titles(['mentions'])).toEqual(['Overview', 'Lost this week', 'Citations']);
+    // Lost this week is a section of its own: Overview off leaves it on, and back.
+    expect(titles(['insights', 'mentions'])).toEqual(['Lost this week', 'Citations']);
+    expect(titles(['insights-lost'])).toEqual(['Overview', 'Mentions', 'Citations']);
     expect(shouldShowDashboardNavItem(brandVisibility, prefs, new Set(['insights']))).toBe(true);
     expect(
       shouldShowDashboardNavItem(
@@ -267,20 +274,28 @@ describe('the Visibility group', () => {
         prefs,
         new Set(['insights', 'mentions', 'citations']),
       ),
+    ).toBe(true);
+    expect(
+      shouldShowDashboardNavItem(
+        brandVisibility,
+        prefs,
+        new Set(['insights', 'insights-lost', 'mentions', 'citations']),
+      ),
     ).toBe(false);
   });
 });
 
 // Off the menu since #506 (only Brand Visibility's Leaderboard and Getting
 // started opened it), back on it under Brand Visibility, then under Reports;
-// back in Analytics, right after Visibility (the owner's mockup, 2026-11-17).
+// back in Analytics, right after Visibility (the owner's mockup, 2026-11-17),
+// then after Prompts once Visibility led Analytics (owner, 2026-12-06).
 describe('the Competitors item', () => {
   const analytics = dashboardNav.find((group) => group.title === 'Analytics')!.items;
   const execution = dashboardNav.find((group) => group.title === 'Execution')!.items;
   const index = (title: string) => analytics.findIndex((item) => item.title === title);
 
-  it('sits right after Visibility in Analytics, gated by competitor tracking, with no badge', () => {
-    expect(index('Competitors')).toBe(index('Visibility') + 1);
+  it('sits right after Prompts in Analytics, gated by competitor tracking, with no badge', () => {
+    expect(index('Competitors')).toBe(index('Prompts') + 1);
     expect(execution.map((item) => item.title)).not.toContain('Competitors');
     const item = analytics[index('Competitors')];
     expect(item).toMatchObject({
@@ -291,8 +306,9 @@ describe('the Competitors item', () => {
     expect(item.children).toBeUndefined();
   });
 
-  it('puts Prompts first, right above Visibility', () => {
-    expect(index('Visibility')).toBe(index('Prompts') + 1);
+  it('puts Visibility first, right above Prompts (owner, 2026-12-06)', () => {
+    expect(index('Visibility')).toBe(0);
+    expect(index('Prompts')).toBe(index('Visibility') + 1);
   });
 
   it('reads Competitors from the nav namespace', () => {
@@ -448,8 +464,8 @@ describe('the simplified menu', () => {
     expect(dashboardNav.map((group) => group.items.map((item) => item.href))).toEqual([
       ['/dashboard/agent'],
       [
-        '/dashboard/prompts',
         '/dashboard/insights',
+        '/dashboard/prompts',
         '/dashboard/competitors',
         '/dashboard/traffic',
         '/dashboard/ads',
@@ -458,10 +474,11 @@ describe('the simplified menu', () => {
     ]);
   });
 
-  it('opens the Action Center on Today, Actions, Signals, Agents and History', () => {
+  it('opens the Action Center on Playbook, Today, Actions, Signals, Agents and History', () => {
     expect(actionCenter).toMatchObject({ title: 'Action Center', icon: Target });
     expect(actionCenter.requiredFeature).toBeUndefined();
     expect(tabs.map((tab) => [tab.title, tab.href])).toEqual([
+      ['Playbook', '/dashboard/action-center/playbook'],
       ['Today', '/dashboard/action-center/today'],
       ['Actions', '/dashboard/action-center/actions'],
       ['Signals', '/dashboard/action-center/signals'],
@@ -469,7 +486,7 @@ describe('the simplified menu', () => {
       ['History', '/dashboard/action-center/history'],
     ]);
     // Agent Center, moved in at its own address, gated as it was.
-    expect(tabs[3]).toEqual({
+    expect(tabs[4]).toEqual({
       title: 'Agents',
       href: '/dashboard/agents',
       icon: Bot,
@@ -499,20 +516,29 @@ describe('the simplified menu', () => {
         chatAgentic: gates.chatAgentic,
       }).map((child) => child.title);
     expect(shown({ chatAgentic: true })).toEqual([
+      'Playbook',
       'Today',
       'Actions',
       'Signals',
       'Agents',
       'History',
     ]);
-    expect(shown({ chatAgentic: false })).toEqual(['Today', 'Actions', 'Signals', 'History']);
+    expect(shown({ chatAgentic: false })).toEqual([
+      'Playbook',
+      'Today',
+      'Actions',
+      'Signals',
+      'History',
+    ]);
     expect(shown({ chatAgentic: true, agents: false })).toEqual([
+      'Playbook',
       'Today',
       'Actions',
       'Signals',
       'History',
     ]);
     expect(shown({ chatAgentic: true }, ['agents'])).toEqual([
+      'Playbook',
       'Today',
       'Actions',
       'Signals',
@@ -548,7 +574,7 @@ describe('the simplified menu', () => {
   });
 
   it('names its tabs, ANALYTICS and EXECUTION from the nav namespace', () => {
-    for (const title of ['Today', 'Actions', 'Signals', 'Agents', 'History']) {
+    for (const title of ['Playbook', 'Today', 'Actions', 'Signals', 'Agents', 'History']) {
       const key = dashboardNavLabelKeys[title];
       expect(messages.nav[key as keyof typeof messages.nav]).toBe(title);
     }
@@ -556,6 +582,12 @@ describe('the simplified menu', () => {
     expect(messages.nav.analytics).toBe('Analytics');
     expect(getDashboardNavGroupLabel('Execution', translateNav)).toBe('nav.execution');
     expect(messages.nav.execution).toBe('Execution');
+    // The line under each title, and none for a group without one.
+    expect(getDashboardNavGroupHint('Analytics', translateNav)).toBe('nav.analyticsHint');
+    expect(messages.nav.analyticsHint).toBe('Track · measure · discover');
+    expect(getDashboardNavGroupHint('Execution', translateNav)).toBe('nav.executionHint');
+    expect(messages.nav.executionHint).toBe('Act · improve · win');
+    expect(getDashboardNavGroupHint('More', translateNav)).toBeNull();
     // "More" is no group any more.
     expect(getDashboardNavGroupLabel('More', translateNav)).toBe('More');
     expect('more' in messages.nav).toBe(false);

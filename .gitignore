@@ -52,3 +52,6 @@ web/.env.production
 deploy/ec2/.env
 deploy/ec2/web.env
 deploy/ec2/server.env
+
+# scripts/quickstart.sh logs and process ids
+.quickstart/

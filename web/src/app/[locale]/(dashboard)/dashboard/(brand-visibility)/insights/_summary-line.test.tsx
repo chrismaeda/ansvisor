@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import messages from '../../../../../../../messages/en.json';
 import type { CompetitorComparisonData, VisibilityRateTrendData } from '@/lib/actions/tracking';
+import type { PromptComparison } from '@/lib/insights-same-prompts';
 
 /**
  * The Overview's summary line (VIS-006) as in the redesign: at its end
@@ -46,7 +47,13 @@ async function render({
   since,
   full,
   competitors = null,
-}: { since?: string; full?: boolean; competitors?: CompetitorComparisonData | null } = {}) {
+  comparison = null,
+}: {
+  since?: string;
+  full?: boolean;
+  competitors?: CompetitorComparisonData | null;
+  comparison?: PromptComparison | null;
+} = {}) {
   await act(async () => {
     root.render(
       <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
@@ -55,7 +62,7 @@ async function render({
           full={full}
           trend={trend}
           competitors={competitors}
-          comparison={null}
+          comparison={comparison}
           platformChanges={[
             { name: 'Google AI Mode', cur: 31.3, prev: 29.8, change: 1.5 },
             { name: 'Gemini', cur: 36.7, prev: 38.1, change: -1.4 },
@@ -177,6 +184,35 @@ describe('the summary line', () => {
     );
   });
 
+  it('in the band, keeps what moved on the left and the compared range at the right', async () => {
+    await render({
+      since: 'Since yesterday',
+      comparison: { basis: 'same', samePrompts: 5, newPrompts: 2, droppedPrompts: 0 },
+    });
+    const line = container.querySelector('[data-slot="since-line"]')!;
+    const note = [...line.children].find((el) => el.textContent === '2 new prompts excluded')!;
+    const spacer = line.querySelector(':scope > .flex-1');
+    expect(spacer).not.toBeNull();
+    expect(spacer!.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('on a first measurement, starts with the note, Ask why and Copy after it on the left', async () => {
+    // Nothing moved to show: no spacer pushing the note right, where it
+    // wrapped oddly in the band's narrow column (owner, 12 Dec 2026).
+    await render({
+      since: 'Since yesterday',
+      comparison: { basis: 'all', samePrompts: 0, newPrompts: 5, droppedPrompts: 0 },
+    });
+    const line = container.querySelector('[data-slot="since-line"]')!;
+    expect(line.textContent).not.toContain('Since yesterday');
+    expect(line.querySelector('.flex-1')).toBeNull();
+    const note = line.firstElementChild!;
+    expect(note.textContent).toBe('First measurement · no earlier period to compare');
+    for (const button of [askWhy()!, copy()!]) {
+      expect(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
   it('with the band hidden, shows the whole line as before: the score, the rank and the labels', async () => {
     const competitors = {
       brands: [
@@ -194,5 +230,13 @@ describe('the summary line', () => {
     expect(line.textContent).not.toContain('Since yesterday');
     expect(askWhy()).toBeDefined();
     expect(copy()).not.toBeNull();
+    // As Mentions' headline: what moved over the range and Copy, and Ask why
+    // on the right, after both rows (owner, 6 Dec 2026).
+    const text = line.querySelector('[data-slot="since-text"]')!;
+    const actions = line.querySelector('[data-slot="since-actions"]')!;
+    expect(text.contains(actions)).toBe(true);
+    expect(actions.contains(copy())).toBe(true);
+    expect(actions.contains(askWhy()!)).toBe(false);
+    expect(line.lastElementChild!.contains(askWhy()!)).toBe(true);
   });
 });

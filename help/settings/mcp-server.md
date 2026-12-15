@@ -4,7 +4,7 @@ route: /dashboard/settings/api-keys
 keywords: [mcp, rate limit, too many requests, mcp server, connect ai apps, api key, claude, chatgpt, cursor, codex, connect assistant, connected apps, sign in, action code, signal code, ai revenue, conversions]
 synonyms: [model context protocol, use ansvisor in claude, use ansvisor in chatgpt, ai assistant integration, connector, oauth, app sign-in, disconnect app]
 plan: all
-updated: 2026-12-01
+updated: 2026-12-14
 last_checked: 2026-12-01
 owner: Cihan
 app_version: 0.3.0
@@ -17,8 +17,8 @@ Ansvisor has an MCP (Model Context Protocol) server, so AI assistants such as Cl
 
 Click **MCP** at the foot of the left menu (under **Chat** on a phone). The **Connect AI apps** window opens over the page you're on:
 
-1. Pick your app: **Claude** or **ChatGPT** (they sign in, no key), **Cursor** or **VS Code** (they use an API key), or **Other MCP clients**.
-2. Follow its steps. Each has the server address or a setup with a **Copy** button.
+1. Pick your app: **Claude**, **ChatGPT** or **VS Code** (they sign in; VS Code installs in one click), **Cursor** (it uses an API key), or **Other MCP clients**.
+2. Follow its steps, with a **Copy** button for the address or setup.
 3. After you click **Allow**, the window says your app is connected and suggests a first question. For a key, **Create an API key** takes you to **Settings › MCP & API Keys**.
 
 The window then lists your connected apps first; the menu shows how many. **Connect an app** in **Settings › MCP & API Keys** opens the same window. When apps can't sign in (in the trial, after the plan ends, or self-hosted without app sign-in), the window says why and shows the key setup.
@@ -64,7 +64,11 @@ Ask in plain words, for example:
 - "What is signal S-07?" or "Is example.com cited?" The assistant reads what you name directly, not from a page of a list.
 - "Which pages and AI assistants bring us customers and revenue?"
 
-The assistant can read visibility, mentions, citations, prompts, AI traffic, saved reports, content, Site Audits, product visibility and the Action Center. Some requests change data, such as accepting a suggested prompt, writing a content draft or recording a task's progress. Assistants are told to make a change only when you ask for it.
+The assistant can read visibility, mentions, citations, prompts, AI traffic, saved reports, content, Site Audits, product visibility and the Action Center. Some requests change data: adding topics, competitors or prompts, pausing prompts, or writing a content draft. Added prompts start at the next scheduled run. Assistants change data only when you ask.
+
+## A brand with sentiment off
+
+Ansvisor's team can turn sentiment analysis off for one brand. The assistant then gets no sentiment for that brand: mentions and answers come without a tone, and it says sentiment is off rather than guessing. Asking it to correct an answer's sentiment is refused. Chat in the app does the same.
 
 ## What your plan includes
 
@@ -76,7 +80,7 @@ Changes, runs and anything that uses credits, such as accepting a suggestion, wr
 
 A key acts as the person who created it, and an app you connected by signing in acts as you. Both have that person's role and brands, read again on every request, so a change to their access counts from the next one. Reading, drafts and suggestions in the Content Editor, Site Audits, task progress and an opportunity's progress are open to every role.
 
-Adding prompts or topics, reviewing tasks, dismissing, and work that costs AI, such as content briefs and Improve actions, are for admins and managers. Dismissing a prompt suggestion is open to analysts too. Anything a role can't do is refused before it changes anything.
+Adding prompts, topics or competitors, renaming topics, removing competitors, pausing prompts, reviewing tasks, dismissing, and work that costs AI, such as content briefs and Improve actions, are for admins and managers. Dismissing a prompt suggestion is open to analysts too. Anything a role can't do is refused before it changes anything.
 
 An app you let only read is told "This connection can only read" when it tries a change. Connect it again with **Make changes you ask for** ticked.
 

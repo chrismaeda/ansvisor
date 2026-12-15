@@ -9,6 +9,7 @@ import { readMemberEmails } from '@/lib/member-emails';
 import { brandReaders, readMemberBrandAccess } from '@/lib/brand-access';
 import { enforceLimit, getOrgPlan } from '@/lib/guards/plan-guard';
 import { assertWritable } from '@/lib/subscription-guard';
+import { recordActivity } from '@/lib/activity-log/record';
 
 export type TeamRole = 'admin' | 'manager' | 'analyst' | 'agency_partner';
 
@@ -78,6 +79,11 @@ const ALL_BRANDS: BrandAccessChoice = { scope: 'all', brandIds: [] };
 
 /** Brand ids a choice may name: a few hundred at most, each a uuid. */
 const brandIdsSchema = z.array(z.guid()).max(500);
+
+/** Brand access as the activity log keeps it: All brands, or how many. */
+function brandAccessDetails(access: BrandAccessChoice): { brands: 'all' | number } {
+  return { brands: access.scope === 'all' ? 'all' : access.brandIds.length };
+}
 
 async function getCurrentUserAndOrg() {
   const supabase = await createClient();
@@ -494,13 +500,22 @@ export async function inviteMember(
     );
   }
 
+  // The activity log (00602): the role and brands it gives, never the address.
+  await recordActivity({
+    organizationId: profile.organization_id,
+    actorId: user.id,
+    action: 'team.member_invited',
+    target: { type: 'invitation', id: invitation.id as string },
+    details: { role, ...brandAccessDetails(access) },
+  });
+
   revalidatePath('/dashboard/settings');
   return { inviteLink: shareLink, emailSent };
 }
 
 /** Open while the workspace is read-only: it takes back access, never gives it. */
 export async function revokeInvitation(invitationId: string) {
-  const { profile } = await requireAdmin();
+  const { user, profile } = await requireAdmin();
   const supabase = await createClient();
 
   const { error } = await supabase
@@ -510,6 +525,12 @@ export async function revokeInvitation(invitationId: string) {
     .eq('organization_id', profile.organization_id);
 
   if (error) throw new Error(error.message);
+  await recordActivity({
+    organizationId: profile.organization_id,
+    actorId: user.id,
+    action: 'team.invite_revoked',
+    target: { type: 'invitation', id: invitationId },
+  });
   revalidatePath('/dashboard/settings');
 }
 
@@ -559,6 +580,14 @@ export async function updateMemberRole(userId: string, role: TeamRole) {
     throw new Error('You cannot change your own role');
   }
 
+  // The role before, for the activity log: only a member of this workspace.
+  const { data: before } = await supabaseAdmin
+    .from('profiles')
+    .select('role')
+    .eq('id', userId)
+    .eq('organization_id', profile.organization_id)
+    .maybeSingle();
+
   const { error } = await supabaseAdmin
     .from('profiles')
     .update({ role })
@@ -566,6 +595,15 @@ export async function updateMemberRole(userId: string, role: TeamRole) {
     .eq('organization_id', profile.organization_id);
 
   if (error) throw new Error(error.message);
+  if (before && before.role !== role) {
+    await recordActivity({
+      organizationId: profile.organization_id,
+      actorId: user.id,
+      action: 'team.role_changed',
+      target: { type: 'member', id: userId },
+      details: { role, previousRole: before.role as string },
+    });
+  }
   revalidatePath('/dashboard/settings');
 }
 
@@ -613,6 +651,14 @@ export async function setMemberBrands(
   });
   if (error) return { error: error.message };
 
+  await recordActivity({
+    organizationId: profile.organization_id,
+    actorId: user.id,
+    action: 'team.brand_access_changed',
+    target: { type: 'member', id: userId },
+    details: brandAccessDetails(access),
+  });
+
   revalidatePath('/dashboard/settings');
   return {
     brandAccess:
@@ -649,6 +695,12 @@ export async function removeMember(userId: string) {
     .eq('user_id', userId);
 
   if (authorError) throw new Error(authorError.message);
+  await recordActivity({
+    organizationId: profile.organization_id,
+    actorId: user.id,
+    action: 'team.member_removed',
+    target: { type: 'member', id: userId },
+  });
   revalidatePath('/dashboard/settings');
 }
 

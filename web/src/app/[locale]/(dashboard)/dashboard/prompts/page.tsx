@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { Fragment, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useFormatter, useLocale, useNow, useTranslations } from 'next-intl';
 import { useFailureToast } from '@/hooks/use-failure-toast';
@@ -11,10 +11,6 @@ import { PROMPTS_BASE, sectionFor, sectionFromPath } from '@/lib/prompts-routes'
 import dynamic from 'next/dynamic';
 import { Skeleton } from '@/components/ui/skeleton';
 
-const PlatformVolumeChart = dynamic(() => import('./_charts').then((m) => m.PlatformVolumeChart), {
-  ssr: false,
-  loading: () => <Skeleton className="h-64 w-full" />,
-});
 import { QueryFanoutTab } from './_fanout-tab';
 // The Topics tab loads as its own chunk, only when it is shown, so it
 // adds nothing to the other tabs' first load.
@@ -41,14 +37,12 @@ import {
   LocationFilter,
   LocationsWarningLine,
   PlanEndedLine,
-  NotAnalyzedLine,
   PromptsExportButton,
   PromptsMoreMenu,
   PromptsSummaryLine,
   PromptsTabs,
   usePromptListCounts,
 } from './_prompts-header';
-import { INTENT_LABELS, INTENT_COLORS } from '@/config/intent-labels';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -76,11 +70,21 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
 import { CompetitionBars } from '@/components/ui/competition-bars';
-import { WorkStatusBadge } from '@/components/prompts/work-status';
+import { WORK_STATUS_ORDER, WorkStatusBadge } from '@/components/prompts/work-status';
+import {
+  AIProviderAvatar,
+  getAIProviderDisplayName,
+  resolveAIProvider,
+  type AIProviderKey,
+} from '@/components/ai-provider-avatar';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { PromptBoard } from '@/components/prompts/prompt-board';
+import { PROMPT_LAYOUTS, type PromptLayout } from '@/lib/prompt-board';
 import { BulkImportPrompts } from '@/components/prompts/bulk-import-prompts';
 import { AddTopicLink, TopicFirstNotice } from '@/components/prompts/topic-first';
 import { isNoTopics } from '@/lib/topics-required';
@@ -91,6 +95,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { setPromptWorkStatus, type PromptWorkStatus } from '@/lib/actions/prompt-workflow';
@@ -100,10 +107,8 @@ import {
   AlertCircle,
   BarChart3,
   Layers,
-  Eye,
   HelpCircle,
   Loader2,
-  RefreshCw,
   Pencil,
   Plus,
   ChevronUp,
@@ -120,12 +125,16 @@ import {
   FileText,
   RotateCw,
   MessageSquareText,
+  Sparkles,
+  Check,
+  ListChecks,
 } from 'lucide-react';
 import { NewContentDialog, type DialogPreset } from '@/components/content/new-content-dialog';
 import { getDraftForPrompt } from '@/lib/actions/content-drafts';
 import { contentEditorPath } from '@/lib/content/drafts';
 import { siteTypeOf } from '@/lib/content/page-types';
 import { cn } from '@/lib/utils';
+import { visibilityBarClass, visibilityColorClass } from '@/lib/visibility-tone';
 import { rangePresetPhrase } from '@/lib/date-range-labels';
 import {
   compareLateness,
@@ -137,20 +146,13 @@ import {
   type PromptPositionCell,
 } from '@/lib/prompt-position-summary';
 import { useBrandStore } from '@/stores/use-brand-store';
-import { useFirstRun } from '@/hooks/use-first-run';
+import { FIRST_RUN_ROWS_POLL_MS, onFirstRunFinished, useFirstRun } from '@/hooks/use-first-run';
 import { FirstRunEmptyState } from '@/components/first-run/first-run-empty-state';
 import { AskAboutThis } from '@/components/chat/panel/ask-about-this';
 import { useChatPageContext } from '@/components/chat/panel/chat-panel-context';
 import { rangeChipLabel } from '@/lib/chat/page-context';
 import { viewRows, type ChatPageView } from '@/lib/chat/page-view';
-import {
-  startPromptVolumeAnalysis,
-  getVolumeAnalysisStatus,
-  refreshVolumes,
-  type VolumeAnalysisStatus,
-  type VolumeQuota,
-  type VolumeErrorCode,
-} from '@/lib/actions/volumes';
+import { getVolumeAnalysisStatus, type VolumeAnalysisStatus } from '@/lib/actions/volumes';
 import {
   deletePrompt,
   deletePrompts,
@@ -183,18 +185,11 @@ import { getBrandFilterOptions } from '@/lib/visibility-reads';
 import { formatRegionDisplay, regionLabel } from '@/lib/region';
 import { SuggestionsTab } from './_suggestions-tab';
 import { showDataSources } from './_data-sources-panel';
-import { VolumesFailedCard } from './_volumes-failed';
 import { brandLocation, useAllowedEngines } from './_prompt-defaults';
 import { TrackNowLine, useTrackNow } from './_track-now';
 import { getPromptUsage, isPromptLimitReached } from '@/lib/prompt-usage';
 import { getTopics } from '@/lib/actions/topic';
 import type { PromptVisibilitySummary } from '@/lib/actions/tracking';
-import { aggregatePromptVolumeClusters } from '@/lib/prompt-volume-clusters';
-import {
-  OPPORTUNITY_HIGH_VOLUME,
-  OPPORTUNITY_MIN_VOLUME,
-  opportunityLevel,
-} from '@/lib/prompt-volume-opportunity';
 import type { PromptVolume, Prompt, Topic } from '@/types';
 import { toast } from 'sonner';
 import {
@@ -251,6 +246,13 @@ import {
   visibleColumns,
   type PromptColumnId,
 } from '@/lib/prompt-table-columns';
+import { stageOfIntent } from '@/lib/funnel-stages';
+import {
+  STAGE_FILTERS,
+  matchesStage,
+  stageSummaries,
+  type StageFilter,
+} from '@/lib/prompt-stage-filter';
 import {
   awaitsFirstAnswers,
   matrixLocations,
@@ -259,22 +261,11 @@ import {
 } from '@/lib/prompt-location-matrix';
 import { readUrlChoice } from '@/lib/url-state';
 import { promptsTableState } from './table-state';
-import { formatCompactNumber, formatDate, formatNumber, intlLocaleOf } from '@/lib/format';
-import {
-  AI_ADOPTION_RATE,
-  averageEstimate,
-  promptVolumeEstimate,
-  sumEstimates,
-  type VolumeEstimate,
-} from '@/lib/volume-estimate';
-import {
-  EstimateBadge,
-  EstimateNoteTooltip,
-  EstimateRange,
-  createEstimateNoteHandle,
-} from '@/components/prompts/volume-estimate';
+import { formatDate, formatNumber, intlLocaleOf } from '@/lib/format';
+import { promptDemandDetails, type PromptDemandDetail } from '@/lib/prompt-demand-level';
 import { usePagination, TablePager } from '@/components/table-pager';
 import { PromptPositionsSheet } from '@/components/prompts/prompt-positions-sheet';
+import { isRowOwnClick } from '@/lib/row-click';
 import { promptAnswersHref } from '@/lib/prompt-answers-link';
 import {
   ClampedText,
@@ -285,6 +276,11 @@ import {
   type ClampedTextHandle,
 } from '@/components/prompts/clamped-text';
 import {
+  DemandCardTooltip,
+  DemandCell,
+  createDemandCardHandle,
+} from '@/components/prompts/demand-bars';
+import {
   panelRangeFromTable,
   parsePositionsRange,
   positionsUrlParams,
@@ -294,12 +290,7 @@ import { viewerTimeZone } from '@/lib/time-zone';
 import { exportFileName } from '@/lib/white-label/export-name';
 import { HeaderWithAiUsage } from '@/components/ai-usage/ai-usage-meter';
 import { PromptsInfo } from './_prompts-guide';
-import {
-  PROMPT_TEXT_VIEWS,
-  readPromptTextView,
-  writePromptTextView,
-  type PromptTextView,
-} from './prompt-text-view';
+import { SEGMENT_ON, SEGMENT_OFF } from '@/components/ui/segmented';
 
 // ─── Info Tooltip ─────────────────────────────────────────────────────────────
 
@@ -426,14 +417,9 @@ const promptExportHeaders = (suffix: string) => [
   'regions',
   'is_active',
   'created_at',
-  'est_ai_volume',
-  // PROMPT-013: the AI volume is an estimate; these say how sure it is.
-  'volume_type',
-  'volume_confidence',
-  'est_ai_volume_low',
-  'est_ai_volume_high',
-  'volume_date',
-  'total_google_volume',
+  // High, medium or low (lib/prompt-demand-level.ts): no AI volume number
+  // leaves the app (owner, 2026-12-14).
+  'demand',
   'intent',
   `ai_visibility_score_${suffix}`,
   `visibility_rate_${suffix}`,
@@ -447,7 +433,7 @@ const promptExportHeaders = (suffix: string) => [
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const VALID_TABS = ['all', 'topics', 'fanout', 'insights'] as const;
+const VALID_TABS = ['all', 'topics', 'fanout'] as const;
 
 /** Today's columns: no view of the person's or the brand's (PROMPT-015a). */
 const NO_TABLE_VIEWS: PromptTableViews = { mine: null, brand: null };
@@ -466,8 +452,8 @@ type TabId = (typeof VALID_TABS)[number];
 
 /**
  * Whether a tab reads the Location filter: only All Prompts' table does.
- * Topics and Query Fan-out read every location and Insights' volumes carry
- * none, so the filter and Chat's location chip are left off there.
+ * Topics and Query Fan-out read every location, so the filter and Chat's
+ * location chip are left off there.
  */
 function tabUsesLocation(tab: TabId): boolean {
   return tab === 'all';
@@ -491,18 +477,6 @@ function TabPanel({
 
 const PROMPT_VIEWS = ['tracked', 'suggestions'] as const;
 type PromptsView = (typeof PROMPT_VIEWS)[number];
-
-function visibilityColorClass(score: number): string {
-  if (score >= 70) return 'text-emerald-600 dark:text-emerald-400';
-  if (score >= 40) return 'text-amber-600 dark:text-amber-400';
-  return 'text-red-600 dark:text-red-400';
-}
-
-function visibilityBarClass(score: number): string {
-  if (score >= 70) return 'bg-emerald-500';
-  if (score >= 40) return 'bg-amber-500';
-  return 'bg-red-500';
-}
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -1327,42 +1301,6 @@ function EditPromptDialog({
   );
 }
 
-function KpiCard({
-  title,
-  icon: Icon,
-  value,
-  sub,
-  subPositive,
-}: {
-  title: string;
-  icon: React.ElementType;
-  value: React.ReactNode;
-  sub: React.ReactNode;
-  subPositive?: boolean;
-}) {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
-        <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-          {title}
-        </CardTitle>
-        <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-      </CardHeader>
-      <CardContent>
-        <div className="text-3xl font-bold">{value}</div>
-        <p
-          className={cn(
-            'text-xs mt-1 flex items-center gap-0.5',
-            subPositive ? 'text-green-600 dark:text-green-400' : 'text-muted-foreground',
-          )}
-        >
-          {sub}
-        </p>
-      </CardContent>
-    </Card>
-  );
-}
-
 /**
  * A volume run is polled, not awaited — the server keeps going regardless. At
  * the measured 6.4s per prompt a ten-second tick still shows steady movement,
@@ -1377,30 +1315,9 @@ const VOLUME_POLL_MS = 10_000;
  */
 const VOLUME_WATCH_MS = 30 * 60_000;
 
-/**
- * Wording for the closed set of failure codes. Server text never reaches a
- * customer: it names batch sizes, upstream APIs and Postgres columns, none of
- * which mean anything to the person reading the toast.
- */
-function volumeErrorMessage(
-  code: VolumeErrorCode,
-  fallback: string,
-  t: (key: 'quotaExceeded' | 'notInPlan') => string,
-): string {
-  switch (code) {
-    case 'quota_exceeded':
-      return t('quotaExceeded');
-    case 'plan_limit':
-      return t('notInPlan');
-    default:
-      return fallback;
-  }
-}
-
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function PromptsPage() {
-  const [search, setSearch] = useState('');
   const [volumes, setVolumes] = useState<PromptVolume[]>([]);
   const [allPrompts, setAllPrompts] = useState<Prompt[]>([]);
   const [visibility, setVisibility] = useState<Record<string, PromptVisibilitySummary>>({});
@@ -1409,15 +1326,9 @@ export default function PromptsPage() {
   // The last read failed: the table says so, rather than that there are no prompts.
   const [loadFailed, setLoadFailed] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [analysisProgress, setAnalysisProgress] = useState<{
-    done: number;
-    total: number;
-  } | null>(null);
   // Bumped whenever a run is superseded or the brand changes, so a poll that is
   // still in flight cannot write progress for a brand no longer on screen.
   const analysisGenRef = useRef(0);
-  const [refreshing, setRefreshing] = useState(false);
-  const [quota, setQuota] = useState<VolumeQuota | null>(null);
   const [addPromptOpen, setAddPromptOpen] = useState(false);
   // The usage cards (PROMPT-012), opened from the "…" menu's Show usage:
   // folded whenever the page opens, so the table sits right under the controls.
@@ -1432,25 +1343,20 @@ export default function PromptsPage() {
   // runs open the upgrade dialog instead.
   const { guard, isLocked } = useUpgradeGate();
   const tActions = useTranslations('readOnly.actions');
-  const tReadOnly = useTranslations('readOnly');
-  const failureToast = useFailureToast();
   const openAddPrompt = guard(() => setAddPromptOpen(true), { action: tActions('addPrompts') });
 
   const activeBrandId = useBrandStore((s) => s.activeBrandId);
+  // A paused brand tracks none of its prompts: the line under the title counts them all.
+  const brandPaused = useBrandStore(
+    (s) => s.brands.find((b) => b.id === s.activeBrandId)?.isActive === false,
+  );
   // The brand's first run while it goes on: the table's answers are still coming.
   const firstRun = useFirstRun();
   const tPrompts = useTranslations('prompts');
-  const tVolumes = useTranslations('prompts.volumeInsights');
   const locale = useLocale();
   const tCommon = useTranslations('common');
-  const tIntent = useTranslations('prompts.intent');
-  // An intent the taxonomy doesn't know shows as it came.
-  const intentLabel = (intent: string) => (INTENT_LABELS[intent] ? tIntent(intent) : intent);
   const tChat = useTranslations('chatPanel.suggest');
   const tChatRange = useTranslations('chatPanel.range');
-  // One method note per table: these tables list every analyzed prompt.
-  const volumeTableNote = useMemo(() => createEstimateNoteHandle(), []);
-  const opportunityTableNote = useMemo(() => createEstimateNoteHandle(), []);
   const activeBrand = useBrandStore(
     (s) => s.brands.find((brand) => brand.id === s.activeBrandId) ?? null,
   );
@@ -1475,7 +1381,7 @@ export default function PromptsPage() {
   );
   const swapAsked = useRef(searchParams.get('swap') === '1');
   const [swapFor, setSwapFor] = useState<string | null>(null);
-  // On /dashboard/prompts/{tracked,suggestions,topics,fan-outs,insights} the route
+  // On /dashboard/prompts/{tracked,suggestions,topics,fan-outs} the route
   // names the view (PROMPT-001); ?tab= / ?view= are the older links' shape.
   const section = sectionFromPath(usePathname());
 
@@ -1558,7 +1464,7 @@ export default function PromptsPage() {
   // the URL with no server request; Next's router syncs with the History API.
   //
   // The tab and view live in the path (PROMPT-001): /dashboard/prompts/tracked,
-  // /suggestions, /topics, /fan-outs, /insights — the routes the sidebar's
+  // /suggestions, /topics, /fan-outs — the routes the sidebar's
   // Prompts submenu links to, so the sidebar and these tabs always agree. The
   // path is rewritten in place under any locale prefix.
   const writeUrl = useCallback(
@@ -1646,16 +1552,6 @@ export default function PromptsPage() {
     showSection('topics', view);
   }, [showSection, view]);
 
-  // Deep link from the Insights Recommendations row (#459): the target card
-  // only exists once the Insights tab's volume data has rendered, so a bare
-  // anchor never scrolls on its own — re-apply the hash after loading ends.
-  useEffect(() => {
-    if (tab !== 'insights' || loading) return;
-    if (window.location.hash === '#topic-opportunities') {
-      document.getElementById('topic-opportunities')?.scrollIntoView();
-    }
-  }, [tab, loading]);
-
   // The table's column views (PROMPT-015a), read with the brand's first rows
   // so the table opens on its own columns; Columns' changes land here too.
   const [columnViews, setColumnViews] = useState<{
@@ -1679,8 +1575,11 @@ export default function PromptsPage() {
   // so a slow read of the old range never overwrites the new one's rows.
   const loadSeq = useRef(0);
 
+  // `quiet`: a read while a first run fills the table in. The rows stay up
+  // (no spinner) and a failed or degraded read says nothing: the next one, or
+  // the read at the run's end, brings them.
   const loadData = useCallback(
-    async (isCancelled?: () => boolean) => {
+    async (isCancelled?: () => boolean, { quiet = false }: { quiet?: boolean } = {}) => {
       const seq = ++loadSeq.current;
       const stale = () => seq !== loadSeq.current || Boolean(isCancelled?.());
       if (!activeBrandId) {
@@ -1694,8 +1593,10 @@ export default function PromptsPage() {
 
       const brandId = activeBrandId;
       const first = firstReadFor.current !== brandId;
-      setLoading(true);
-      setLoadFailed(false);
+      if (!quiet) {
+        setLoading(true);
+        setLoadFailed(false);
+      }
       try {
         // Everything the table shows in one read, run in parallel on the
         // server, through /api/prompts/read: a fetch, so it doesn't wait in
@@ -1724,10 +1625,11 @@ export default function PromptsPage() {
           firstReadFor.current = brandId;
           setColumnViews(page.tableViews ? { brandId, views: page.tableViews } : null);
         }
-        if (page.visibilityDegraded) toast.warning(tPrompts('visibilityDegraded'));
+        if (page.visibilityDegraded && !quiet) toast.warning(tPrompts('visibilityDegraded'));
       } catch (err) {
         if (stale()) return;
         console.error('Failed to load prompt data:', err);
+        if (quiet) return;
         setLoadFailed(true);
         toast.error(tPrompts('page.loadFailed'));
       } finally {
@@ -1746,13 +1648,12 @@ export default function PromptsPage() {
     };
   }, [loadData, promptDataWanted]);
 
-  // The volumes (and the quota), read beside the rows. They have no date, so
-  // a range or location change doesn't read them again. 'loading' until the
-  // brand's are in: the Volume and Competition cells wait in place, and
-  // neither the not-analyzed line nor Insights' "No volume data yet" is said
-  // before the volumes are known. A failed read is tried once more before the
-  // page says so ('failed'). A read-only workspace's volumes are refused
-  // (402): their columns stay empty, without a warning that something broke.
+  // The volumes, read beside the rows. They have no date, so a range or
+  // location change doesn't read them again. 'loading' until the brand's are
+  // in: the Volume and Competition cells wait in place. A failed read is tried
+  // once more before the page says so ('failed'). A read-only workspace's
+  // volumes are refused (402): their columns stay empty, without a warning
+  // that something broke.
   const [volumesState, setVolumesState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const volumesSeq = useRef(0);
   // The brand whose volumes are on screen: read again, they stay up meanwhile.
@@ -1762,8 +1663,14 @@ export default function PromptsPage() {
     brandId: string;
     status: VolumeAnalysisStatus | null;
   } | null>(null);
+  // Set when prompts were added: the next read follows an analysis it finds
+  // running, the one the API starts for new prompts (lib/new-prompt-volumes.ts)
+  // included, so their stages and Demand fill in without a reload.
+  const watchNextReadRef = useRef(false);
   const loadVolumes = useCallback(async () => {
     const seq = ++volumesSeq.current;
+    const watch = watchNextReadRef.current;
+    watchNextReadRef.current = false;
     const stale = () => seq !== volumesSeq.current;
     if (!activeBrandId) return;
     const brandId = activeBrandId;
@@ -1775,10 +1682,11 @@ export default function PromptsPage() {
         if (stale()) return;
         volumesFor.current = brandId;
         setVolumes(read.volumes);
-        if (read.quota) setQuota(read.quota);
         setVolumesState('ready');
         setArrivalStatus((prev) =>
-          prev?.brandId === brandId ? prev : { brandId, status: read.status ?? null },
+          prev?.brandId === brandId && !(watch && read.status?.running)
+            ? prev
+            : { brandId, status: read.status ?? null },
         );
         return;
       } catch (err) {
@@ -1816,9 +1724,20 @@ export default function PromptsPage() {
   const reloadAfterChange = useCallback(() => {
     clearLocationMatrixCache();
     setUsageVersion((v) => v + 1);
+    watchNextReadRef.current = true;
     void loadVolumes();
     return loadData();
   }, [loadData, loadVolumes]);
+
+  // The brand's first tracking run, once it's done: its answers are read in
+  // (visibility, mentions, citations, positions) with no reload.
+  useEffect(
+    () =>
+      onFirstRunFinished((finished) => {
+        if (finished === activeBrandId) void reloadAfterChange();
+      }),
+    [activeBrandId, reloadAfterChange],
+  );
 
   // The swap dialog is for those who can act, on a plan that hasn't ended.
   const canSwap = canManage && !isLocked;
@@ -1907,7 +1826,6 @@ export default function PromptsPage() {
       if (analysisGenRef.current !== gen) return { finished: false, superseded: true };
 
       if (!status) break;
-      setAnalysisProgress(status.done === null ? null : { done: status.done, total: status.total });
       if (!status.running) {
         finished = true;
         break;
@@ -1932,17 +1850,15 @@ export default function PromptsPage() {
   const arrival = arrivalStatus?.brandId === activeBrandId ? arrivalStatus : null;
   useEffect(() => {
     if (!arrival?.status?.running) return undefined;
-    const { brandId, status } = arrival;
+    const { brandId } = arrival;
     const gen = ++analysisGenRef.current;
     setAnalyzing(true);
-    setAnalysisProgress(status.done === null ? null : { done: status.done, total: status.total });
 
     (async () => {
       const { finished, superseded } = await watchVolumeAnalysis(brandId, gen);
       if (superseded || analysisGenRef.current !== gen) return;
 
       setAnalyzing(false);
-      setAnalysisProgress(null);
       if (finished) {
         await loadVolumesRef.current();
         toast.success(tVolumeOutcome('finished'));
@@ -1952,7 +1868,6 @@ export default function PromptsPage() {
     return () => {
       analysisGenRef.current += 1;
       setAnalyzing(false);
-      setAnalysisProgress(null);
     };
   }, [arrival, watchVolumeAnalysis, tVolumeOutcome]);
 
@@ -1961,173 +1876,9 @@ export default function PromptsPage() {
     () => () => {
       analysisGenRef.current += 1;
       setAnalyzing(false);
-      setAnalysisProgress(null);
     },
     [activeBrandId],
   );
-
-  /**
-   * Start a run, then follow it to the end.
-   *
-   * The work outlives the request that starts it: every prompt costs an LLM
-   * call plus a DataForSEO call and they run in order, which measures at a 6.4s
-   * median — about eleven minutes for a 100-prompt brand. Holding the request
-   * open for that would be cut by the platform long before the run finished,
-   * and the old shape sent the prompts inline and was refused outright past 50
-   * of them. So the server answers as soon as the work is queued and
-   * this polls its count; each prompt is saved on its own row as it lands, so
-   * whatever finished is kept even if this page goes away.
-   */
-  const runVolumeAnalysis = async (force: boolean) => {
-    if (!activeBrandId) return;
-
-    if (!allPrompts.some((p) => p.isActive)) {
-      toast.error(tVolumeOutcome('noActive'));
-      return;
-    }
-
-    const gen = ++analysisGenRef.current;
-    setAnalyzing(true);
-    setAnalysisProgress(null);
-
-    try {
-      const started = await startPromptVolumeAnalysis(activeBrandId, force);
-
-      if (!started.ok) {
-        // The plan ended meanwhile: the upgrade dialog, not "not in your plan".
-        if (started.code === 'subscription_inactive') {
-          failureToast('subscription');
-        } else {
-          toast.error(
-            volumeErrorMessage(started.code, tVolumeOutcome('startFailed'), tVolumeOutcome),
-          );
-        }
-        return;
-      }
-
-      if (!started.running && started.started === 0) {
-        toast.success(tVolumeOutcome('allHaveData'));
-        return;
-      }
-
-      if (started.remaining !== undefined && quota) {
-        setQuota({
-          ...quota,
-          remaining: started.remaining,
-          used: quota.limit === -1 ? 0 : quota.limit - started.remaining,
-        });
-      }
-
-      toast.success(
-        started.started > 0
-          ? tVolumeOutcome('analyzing', { count: started.started })
-          : tVolumeOutcome('alreadyRunning'),
-      );
-
-      const { finished, superseded } = await watchVolumeAnalysis(activeBrandId, gen);
-      if (superseded) return;
-
-      await loadVolumes();
-      if (analysisGenRef.current === gen) {
-        toast.success(finished ? tVolumeOutcome('finished') : tVolumeOutcome('stillRunning'));
-      }
-    } catch (err) {
-      console.error('Volume analysis failed:', err);
-      toast.error(tVolumeOutcome('startFailed'));
-    } finally {
-      if (analysisGenRef.current === gen) {
-        setAnalyzing(false);
-        setAnalysisProgress(null);
-      }
-    }
-  };
-
-  const handleAnalyzeNew = guard(() => runVolumeAnalysis(false), {
-    action: tActions('analyzePrompts'),
-  });
-
-  const handleRefreshVolumes = async () => {
-    if (!activeBrandId || volumes.length === 0) return;
-
-    setRefreshing(true);
-    try {
-      const result = await refreshVolumes(activeBrandId);
-      if (!result.ok) {
-        if (result.code === 'subscription_inactive') {
-          failureToast('subscription');
-        } else {
-          toast.error(
-            volumeErrorMessage(result.code, tVolumeOutcome('refreshFailed'), tVolumeOutcome),
-          );
-        }
-        return;
-      }
-      if (result.remaining !== undefined && quota) {
-        setQuota({
-          ...quota,
-          remaining: result.remaining,
-          used: quota.limit === -1 ? 0 : quota.limit - result.remaining,
-        });
-      }
-      toast.success(tVolumeOutcome('refreshed', { count: result.refreshed }));
-      await loadVolumes();
-    } catch (err: unknown) {
-      console.error('Volume refresh failed:', err);
-      toast.error(tVolumeOutcome('refreshFailed'));
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  // Volumes are bought per prompt: admins and managers analyze them (2026-11-03); the buttons below follow.
-  const handleReanalyzeAll = guard(() => runVolumeAnalysis(true), {
-    action: tActions('analyzePrompts'),
-  });
-
-  // Each volume as an estimate: a range and how sure it is (PROMPT-013).
-  const estimateByPromptId = useMemo(() => {
-    const m = new Map<string, VolumeEstimate>();
-    for (const v of volumes) m.set(v.promptId, promptVolumeEstimate(v));
-    return m;
-  }, [volumes]);
-  const totalGoogleVol = volumes.reduce((s, v) => s + v.totalGoogleVolume, 0);
-  const totalAiVol = volumes.reduce((s, v) => s + v.estAiVolume, 0);
-  const totalEstimate = sumEstimates(volumes.map((v) => estimateByPromptId.get(v.promptId)!));
-  const averagePerPrompt = averageEstimate(totalEstimate);
-  // The rate the volumes were estimated with, as the AI Adoption Rate card
-  // and the Prompt Volumes caption both say it.
-  const adoptionRate = `${((volumes[0]?.aiVolumeMultiplier ?? AI_ADOPTION_RATE) * 100).toFixed(0)}%`;
-  const estimateOf = (v: PromptVolume) => estimateByPromptId.get(v.promptId)!;
-  // High Opportunity Prompts: a low-confidence estimate isn't listed on its own.
-  const opportunityRows = volumes
-    .filter((v) => opportunityLevel(v.estAiVolume, estimateOf(v).confidence))
-    .sort((a, b) => b.estAiVolume - a.estAiVolume);
-  // Distinct keywords: prompts share many, as Similar Topics counts them.
-  const totalKeywords = new Set(
-    volumes.flatMap((v) => v.keywords.map((k) => k.trim().toLowerCase())),
-  ).size;
-
-  const filtered = volumes.filter(
-    (v) =>
-      v.promptText.toLowerCase().includes(search.toLowerCase()) ||
-      v.intent.toLowerCase().includes(search.toLowerCase()),
-  );
-
-  // Without an active plan the quota reads 0 of 0: not used up. The analyses
-  // stay clickable, and open the plan dialog.
-  const noPlan = isNoPlan(quota, isLocked);
-  const quotaExhausted = !noPlan && quota !== null && quota.limit !== -1 && quota.remaining <= 0;
-
-  // Reads "Analyzing 32/100..." once the first poll lands, so a run measured in
-  // minutes shows movement instead of an indefinite spinner. A count is only
-  // shown while it is one: a server that does not report live progress leaves
-  // it out rather than parking on 0/100, which says less than no number at all.
-  const analyzingLabel = analysisProgress
-    ? tVolumes('analyzingProgress', {
-        done: analysisProgress.done,
-        total: analysisProgress.total,
-      })
-    : tVolumes('analyzing');
 
   // Join prompts with their volume + visibility summaries once, reused by the
   // All Prompts table.
@@ -2136,11 +1887,12 @@ export default function PromptsPage() {
     for (const v of volumes) m.set(v.promptId, v);
     return m;
   }, [volumes]);
-
-  // Active prompts that have no volume row yet — their Volume/Competition cells
-  // render blank. Drives the "unanalyzed keywords" banner + one-click Analyze.
-  const unanalyzedCount = useMemo(
-    () => allPrompts.filter((p) => p.isActive && !volumeByPromptId.has(p.id)).length,
+  // Each prompt's Demand, in place of an estimated AI volume (owner,
+  // 2026-12-14): its keywords' Google searches added up, and where that
+  // stands among the brand's active prompts. Search Console doesn't move it.
+  // None: not enough data yet.
+  const demandByPromptId = useMemo(
+    () => promptDemandDetails(allPrompts, volumeByPromptId),
     [allPrompts, volumeByPromptId],
   );
 
@@ -2156,7 +1908,24 @@ export default function PromptsPage() {
     brandId: activeBrandId,
     ids: canManage && withoutAnswers?.brandId === activeBrandId ? withoutAnswers.ids : null,
     activeIds: activePromptIds,
+    now: now.getTime(),
   });
+
+  // While the brand's first run, or a Track now run, brings answers in, they
+  // show as they land: the table is read again quietly every
+  // FIRST_RUN_ROWS_POLL_MS, so the rows saying "Arriving now" fill in one by
+  // one. Not while a read is under way or the tab is hidden.
+  const filling =
+    Boolean(firstRun && !firstRun.queued && firstRun.brandId === activeBrandId) ||
+    trackNow.arriving.size > 0 ||
+    trackNow.settling;
+  useEffect(() => {
+    if (!filling || !promptDataWanted || loading) return undefined;
+    const timer = setInterval(() => {
+      if (!document.hidden) void loadData(undefined, { quiet: true });
+    }, FIRST_RUN_ROWS_POLL_MS);
+    return () => clearInterval(timer);
+  }, [filling, promptDataWanted, loading, loadData]);
   const startTrackNow = guard((ids: string[]) => void trackNow.start(ids), {
     action: tActions('trackPrompts'),
   });
@@ -2192,13 +1961,7 @@ export default function PromptsPage() {
       regions: p.regions.join(', '),
       is_active: p.isActive,
       created_at: p.createdAt,
-      est_ai_volume: volumeByPromptId.get(p.id)?.estAiVolume ?? '',
-      volume_type: estimateByPromptId.has(p.id) ? 'estimate' : '',
-      volume_confidence: estimateByPromptId.get(p.id)?.confidence ?? '',
-      est_ai_volume_low: estimateByPromptId.get(p.id)?.low ?? '',
-      est_ai_volume_high: estimateByPromptId.get(p.id)?.high ?? '',
-      volume_date: volumeByPromptId.get(p.id)?.fetchedAt ?? '',
-      total_google_volume: volumeByPromptId.get(p.id)?.totalGoogleVolume ?? '',
+      demand: demandByPromptId.get(p.id)?.level ?? '',
       intent: volumeByPromptId.get(p.id)?.intent ?? '',
       [`ai_visibility_score_${rangeSuffix}`]: visibility[p.id]?.score ?? '',
       [`visibility_rate_${rangeSuffix}`]: visibility[p.id]?.visibilityRate ?? '',
@@ -2228,7 +1991,7 @@ export default function PromptsPage() {
     allPrompts,
     visibility,
     volumeByPromptId,
-    estimateByPromptId,
+    demandByPromptId,
     rangePreset,
   ]);
 
@@ -2296,6 +2059,10 @@ export default function PromptsPage() {
         </div>
         <PromptsSummaryLine
           tracked={trackedCount}
+          // Every prompt, paused ones too, as Visibility counts them for a paused brand.
+          pausedBrandPrompts={
+            brandPaused && trackedCount !== undefined ? allPrompts.length : undefined
+          }
           locationsLeft={locationsLeftOnPlan(usageState)}
         />
       </HeaderWithAiUsage>
@@ -2419,8 +2186,10 @@ export default function PromptsPage() {
                   addMore={canSwap && locationQuota?.planId === 'growth'}
                 />
               )}
-              {firstRun && allPrompts.length > 0 && <FirstRunEmptyState run={firstRun} />}
+              {firstRun && allPrompts.length > 0 && <FirstRunEmptyState run={firstRun} live />}
               <AllPromptsTab
+                suggestionCount={listCounts.suggestions}
+                onSuggestPrompts={() => showSection('all', 'suggestions')}
                 slots={usage?.slots}
                 locationQuota={locationQuota}
                 loading={loading}
@@ -2429,7 +2198,7 @@ export default function PromptsPage() {
                 prompts={allPrompts}
                 activeBrandId={activeBrandId}
                 volumeByPromptId={volumeByPromptId}
-                estimateByPromptId={estimateByPromptId}
+                demandByPromptId={demandByPromptId}
                 visibility={visibility}
                 positions={positions}
                 rangeLabel={rangeLabel}
@@ -2444,6 +2213,7 @@ export default function PromptsPage() {
                   improvingRead?.brandId === activeBrandId ? improvingRead.byPrompt : NO_IMPROVING
                 }
                 volumesPending={volumesState === 'loading'}
+                volumesAnalyzing={analyzing}
                 // Location, in the table's filter row: for a brand tracked in more than one.
                 // Until the brand's locations are read, a brand whose prompts
                 // track more than one keeps the filter's place.
@@ -2455,30 +2225,20 @@ export default function PromptsPage() {
                       onChange={setRegionFilter}
                     />
                   ) : regionsFor !== activeBrandId && matrixLocations(allPrompts).length > 1 ? (
-                    <Skeleton data-location-filter-pending className="h-8 w-44" />
+                    <Skeleton data-location-filter-pending className="h-8 w-32" />
                   ) : null
                 }
                 // The status line's quiet notes: the plan's prompt locations
                 // near the limit, kept in sight with the usage cards folded;
-                // active prompts with no volume yet, whose Volume and
-                // Competition cells are blank until Analyze fills them in; and
-                // active prompts with no answers yet, which Track now runs.
+                // and active prompts with no answers yet, which Track now runs.
                 notices={
                   <>
                     {usageWarning && (
                       <LocationsWarningLine warning={usageWarning} planHref={planHref} />
                     )}
                     {planEnded(usageState) && <PlanEndedLine planHref={planHref} />}
-                    {!loading && volumesState === 'ready' && unanalyzedCount > 0 && (
-                      <NotAnalyzedLine
-                        count={unanalyzedCount}
-                        onAnalyze={canManage ? handleAnalyzeNew : undefined}
-                        analyzing={analyzing}
-                        progress={analysisProgress}
-                        limitReached={quotaExhausted}
-                      />
-                    )}
-                    {!loading && canManage && (
+                    {/* Not while the first run asks them: their answers are coming. */}
+                    {!loading && canManage && !firstRun && (
                       <TrackNowLine
                         count={trackNow.noAnswers.size}
                         starting={trackNow.starting}
@@ -2492,6 +2252,7 @@ export default function PromptsPage() {
                   canManage
                     ? {
                         noAnswers: trackNow.noAnswers,
+                        arriving: trackNow.arriving,
                         busy: trackNow.starting,
                         onTrack: (prompts: Prompt[]) => startTrackNow(prompts.map((p) => p.id)),
                       }
@@ -2545,373 +2306,6 @@ export default function PromptsPage() {
             />
           )}
         </TabPanel>
-
-        {/* ─── Volumes tab (its route: insights) ───────────────────────── */}
-        <TabPanel open={tab === 'insights'} className="mt-4">
-          {/* Action toolbar */}
-          <div className="flex items-center justify-end gap-2 flex-wrap mb-4">
-            {quota && quota.limit !== -1 && (
-              <span
-                className={cn(
-                  'text-xs tabular-nums',
-                  quotaExhausted ? 'text-red-500' : 'text-muted-foreground',
-                )}
-              >
-                {noPlan
-                  ? tReadOnly('noPlan')
-                  : tVolumes('analysesLeft', { remaining: quota.remaining, limit: quota.limit })}
-              </span>
-            )}
-            {volumes.length > 0 && canManage && (
-              <>
-                <Button
-                  onClick={guard(handleRefreshVolumes, { action: tActions('refreshVolumes') })}
-                  disabled={refreshing || analyzing || loading || quotaExhausted}
-                  size="sm"
-                  variant="outline"
-                  className="gap-2"
-                >
-                  {refreshing ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-4 w-4" />
-                  )}
-                  {refreshing ? tVolumes('refreshing') : tVolumes('refresh')}
-                </Button>
-                <Button
-                  onClick={handleReanalyzeAll}
-                  disabled={analyzing || refreshing || loading || quotaExhausted}
-                  size="sm"
-                  variant="outline"
-                  className="gap-2"
-                >
-                  {analyzing ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <BarChart3 className="h-4 w-4" />
-                  )}
-                  {analyzing ? analyzingLabel : tVolumes('reanalyze')}
-                </Button>
-              </>
-            )}
-            {volumes.length > 0 &&
-              canManage &&
-              allPrompts.filter((p) => p.isActive && !volumes.find((v) => v.promptId === p.id))
-                .length > 0 && (
-                <Button
-                  onClick={handleAnalyzeNew}
-                  disabled={analyzing || refreshing || loading || quotaExhausted}
-                  size="sm"
-                  className="gap-2"
-                >
-                  {analyzing ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <BarChart3 className="h-4 w-4" />
-                  )}
-                  {analyzing ? analyzingLabel : tVolumes('analyzeNew')}
-                </Button>
-              )}
-          </div>
-
-          {/* "No volume data yet" only once the read has said so: while the
-              volumes are on their way, their cards and chart wait in place. */}
-          {loading || volumesState === 'loading' ? (
-            <InsightsSkeleton />
-          ) : volumesState === 'failed' ? (
-            <VolumesFailedCard onRetry={() => void loadVolumes()} />
-          ) : volumes.length === 0 ? (
-            <Card>
-              <CardContent className="flex flex-col items-center justify-center py-16 gap-4">
-                <BarChart3 className="h-12 w-12 text-muted-foreground/40" />
-                <div className="text-center space-y-1">
-                  <p className="text-sm font-medium">{tVolumes('emptyTitle')}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {allPrompts.length > 0 ? tVolumes('emptyHint') : tVolumes('emptyNoPrompts')}
-                  </p>
-                </div>
-                {allPrompts.length > 0 && canManage && (
-                  <>
-                    <Button
-                      onClick={handleAnalyzeNew}
-                      disabled={analyzing || quotaExhausted}
-                      size="sm"
-                      className="gap-2"
-                    >
-                      {analyzing ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <BarChart3 className="h-4 w-4" />
-                      )}
-                      {analyzing ? analyzingLabel : tVolumes('analyze')}
-                    </Button>
-                    {quotaExhausted && (
-                      <p className="text-xs text-red-500">{tVolumes('limitReached')}</p>
-                    )}
-                    {quota && quota.limit !== -1 && !quotaExhausted && (
-                      <p className="text-xs text-muted-foreground">
-                        {noPlan
-                          ? tReadOnly('noPlan')
-                          : tVolumes('analysesRemaining', {
-                              remaining: quota.remaining,
-                              limit: quota.limit,
-                            })}
-                      </p>
-                    )}
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="space-y-6">
-              {/* KPI Cards */}
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <KpiCard
-                  title={tVolumes('analyzedTitle')}
-                  icon={Layers}
-                  value={volumes.length}
-                  sub={tVolumes('analyzedSub', { count: totalKeywords })}
-                />
-                <KpiCard
-                  title={tVolumes('totalTitle')}
-                  icon={BarChart3}
-                  value={
-                    // The range, then its Estimate badge beneath (PROMPT-013 mockup).
-                    <span className="flex flex-col items-start gap-1">
-                      <EstimateRange estimate={totalEstimate} kind="total" className="text-2xl" />
-                      <EstimateBadge estimate={totalEstimate} kind="total" />
-                    </span>
-                  }
-                  sub={tVolumes('totalSub', { google: formatCompactNumber(totalGoogleVol) })}
-                />
-                <KpiCard
-                  title={tVolumes('adoptionTitle')}
-                  icon={TrendingUp}
-                  value={adoptionRate}
-                  sub={tVolumes('adoptionSub')}
-                />
-                <KpiCard
-                  title={tVolumes('averageTitle')}
-                  icon={BarChart3}
-                  value={
-                    <span className="flex flex-col items-start gap-1">
-                      <EstimateRange
-                        estimate={averagePerPrompt}
-                        kind="average"
-                        className="text-2xl"
-                      />
-                      <EstimateBadge estimate={averagePerPrompt} kind="average" />
-                    </span>
-                  }
-                  sub={tVolumes('averageSub')}
-                />
-              </div>
-
-              {/* Charts row */}
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <Card className="lg:col-span-2">
-                  <CardHeader className="pb-2">
-                    {/* The chart splits the total estimate: the same badge and note as its card. */}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle className="text-sm font-medium">{tPrompts('title')}</CardTitle>
-                      {totalAiVol > 0 && <EstimateBadge estimate={totalEstimate} kind="total" />}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {tVolumes('chartCaption', { rate: adoptionRate })}
-                    </p>
-                  </CardHeader>
-                  <CardContent>
-                    <PlatformVolumeChart totalVolume={totalAiVol} totalRange={totalEstimate} />
-                  </CardContent>
-                </Card>
-
-                <Card id="topic-opportunities">
-                  <CardHeader className="pb-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <CardTitle className="text-sm font-medium">
-                          {tPrompts('similarTopics.title')}
-                        </CardTitle>
-                        <p className="text-xs text-muted-foreground">
-                          {tPrompts('similarTopics.cardHint')}
-                        </p>
-                      </div>
-                      <Link
-                        href="/dashboard/prompts/similar-topics"
-                        className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
-                      >
-                        {tPrompts('similarTopics.seeAll')}
-                      </Link>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <SimilarTopicsList volumes={volumes} />
-                  </CardContent>
-                </Card>
-              </div>
-
-              {/* Prompt Volume Table */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <CardTitle className="text-sm font-medium">{tPrompts('title')}</CardTitle>
-                    <div className="relative w-60">
-                      <Search className="absolute start-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                      <Input
-                        placeholder={tCommon('searchPrompts')}
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        className="ps-8 h-8 text-xs"
-                      />
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="ps-6">{tCommon('prompt')}</TableHead>
-
-                        <ColHead className="text-end" tooltip={tVolumes('googleTip')}>
-                          {tVolumes('googleColumn')}
-                        </ColHead>
-                        <ColHead className="text-end" tooltip={tVolumes('aiTip')}>
-                          {tVolumes('aiColumn')}
-                        </ColHead>
-                        <ColHead className="text-center" tooltip={tVolumes('intentTip')}>
-                          {tVolumes('intent')}
-                        </ColHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filtered.map((row) => (
-                        <TableRow key={row.id} className="hover:bg-muted/50">
-                          <TableCell className="ps-6 font-medium text-sm max-w-[280px]">
-                            <span className="line-clamp-1">{row.promptText}</span>
-                          </TableCell>
-
-                          <TableCell className="text-end tabular-nums text-sm text-muted-foreground">
-                            {formatNumber(row.totalGoogleVolume)}
-                          </TableCell>
-                          <TableCell className="text-end">
-                            <EstimateRange
-                              estimate={estimateOf(row)}
-                              handle={volumeTableNote}
-                              className="text-sm font-semibold"
-                            />
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                'text-xs whitespace-nowrap',
-                                INTENT_COLORS[row.intent] || '',
-                              )}
-                            >
-                              {intentLabel(row.intent)}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                  <EstimateNoteTooltip handle={volumeTableNote} />
-                  {filtered.length === 0 && (
-                    <div className="py-10 text-center text-sm text-muted-foreground">
-                      {tPrompts('noSearchMatch')}
-                    </div>
-                  )}
-                  <div className="px-6 py-2 border-t">
-                    <p className="text-xs text-muted-foreground">{tVolumes('footnote')}</p>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* High Opportunity Prompts */}
-              {opportunityRows.length > 0 && (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center gap-2">
-                      <Eye className="h-4 w-4 text-emerald-500" />
-                      <CardTitle className="text-sm font-medium">
-                        {tVolumes('opportunityTitle')}
-                      </CardTitle>
-                      <span className="text-xs text-muted-foreground ms-1">
-                        {tVolumes('opportunitySub')}
-                      </span>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="ps-6">{tCommon('prompt')}</TableHead>
-                          <ColHead className="text-end" tooltip={tVolumes('opportunityVolumeTip')}>
-                            {tPrompts('similarTopics.aiTitle')}
-                          </ColHead>
-                          <ColHead className="text-center" tooltip={tVolumes('intentTipShort')}>
-                            {tVolumes('intent')}
-                          </ColHead>
-                          <ColHead
-                            className="text-end pe-6"
-                            tooltip={tVolumes('opportunityLevelTip', {
-                              high: formatCompactNumber(OPPORTUNITY_HIGH_VOLUME),
-                              min: formatCompactNumber(OPPORTUNITY_MIN_VOLUME),
-                            })}
-                          >
-                            {tVolumes('opportunity')}
-                          </ColHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {opportunityRows.map((row) => (
-                          <TableRow key={row.id} className="hover:bg-muted/50">
-                            <TableCell className="ps-6 font-medium text-sm">
-                              {row.promptText}
-                            </TableCell>
-                            <TableCell className="text-end">
-                              <EstimateRange
-                                estimate={estimateOf(row)}
-                                handle={opportunityTableNote}
-                                className="text-sm font-semibold"
-                              />
-                            </TableCell>
-                            <TableCell className="text-center">
-                              <Badge
-                                variant="outline"
-                                className={cn('text-xs', INTENT_COLORS[row.intent] || '')}
-                              >
-                                {intentLabel(row.intent)}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-end pe-6">
-                              <Badge
-                                variant="outline"
-                                className={cn(
-                                  'text-xs',
-                                  opportunityLevel(row.estAiVolume, estimateOf(row).confidence) ===
-                                    'high'
-                                    ? 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400'
-                                    : 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
-                                )}
-                              >
-                                {opportunityLevel(row.estAiVolume, estimateOf(row).confidence) ===
-                                'high'
-                                  ? tVolumes('levelHigh')
-                                  : tVolumes('levelMedium')}
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                    <EstimateNoteTooltip handle={opportunityTableNote} />
-                  </CardContent>
-                </Card>
-              )}
-            </div>
-          )}
-        </TabPanel>
       </div>
 
       {activeBrandId && (
@@ -2945,20 +2339,6 @@ export default function PromptsPage() {
           onDone={reloadAfterChange}
         />
       )}
-    </div>
-  );
-}
-
-/** Insights while its volumes load: the KPI cards and the chart, in place. */
-function InsightsSkeleton() {
-  return (
-    <div data-insights-loading className="space-y-6" aria-busy="true">
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-28 w-full rounded-xl" />
-        ))}
-      </div>
-      <Skeleton className="h-72 w-full rounded-xl" />
     </div>
   );
 }
@@ -3038,6 +2418,83 @@ function dotDetail(
   return d.avg !== null ? t('dot.withAverage', { label, avg: d.avg.toFixed(1) }) : label;
 }
 
+/** The platforms the Platforms cell shows first, in this order; others follow. */
+const PLATFORM_MARK_ORDER: readonly AIProviderKey[] = [
+  'openai',
+  'google',
+  'googleAio',
+  'googleAiMode',
+  'perplexity',
+  'copilot',
+  'anthropic',
+  'xai',
+  'meta',
+];
+/** The logos a Platforms cell shows before "+N more". */
+const PLATFORM_MARKS_SHOWN = 3;
+
+/** A prompt's platforms, one per engine, in PLATFORM_MARK_ORDER. */
+function platformMarks(platforms: readonly string[]): AIProviderKey[] {
+  const rank = (p: AIProviderKey) => {
+    const i = PLATFORM_MARK_ORDER.indexOf(p);
+    return i === -1 ? PLATFORM_MARK_ORDER.length : i;
+  };
+  return [...new Set(platforms.map((id) => resolveAIProvider(id, id)))].sort(
+    (a, b) => rank(a) - rank(b),
+  );
+}
+
+/**
+ * The Platforms cell: the AI platforms a prompt is tracked on, as their logos
+ * in the text's colour (black on light, white on dark), one per engine; hovering
+ * a logo names it. Small and on one line, so rows line up: past three, "+N more"
+ * lists the rest on hover (owner, 2026-12-11).
+ */
+function PlatformMarks({ platforms }: { platforms: readonly string[] }) {
+  const t = useTranslations('prompts.table');
+  const providers = platformMarks(platforms);
+  if (providers.length === 0) return <span className="text-xs text-muted-foreground">—</span>;
+  const shown = providers.slice(0, PLATFORM_MARKS_SHOWN);
+  const rest = providers.slice(PLATFORM_MARKS_SHOWN);
+  return (
+    <div data-platforms className="inline-flex flex-nowrap items-center gap-1.5">
+      {shown.map((provider) => (
+        <AIProviderAvatar key={provider} provider={provider} plain className="h-3 w-3" />
+      ))}
+      {rest.length > 0 && (
+        <Tooltip>
+          <TooltipTrigger
+            delay={150}
+            closeDelay={0}
+            render={
+              <button
+                type="button"
+                data-platforms-more
+                aria-label={t('morePlatformsLabel', {
+                  names: rest.map(getAIProviderDisplayName).join(', '),
+                })}
+                className="cursor-default rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+              />
+            }
+          >
+            {t('morePlatforms', { count: rest.length })}
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <ul className="space-y-1">
+              {rest.map((provider) => (
+                <li key={provider} className="flex items-center gap-1.5">
+                  <AIProviderAvatar provider={provider} plain className="h-3 w-3" />
+                  {getAIProviderDisplayName(provider)}
+                </li>
+              ))}
+            </ul>
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
 /** How long a row deleted from its menu can be restored (PROMPT-006). */
 const DELETE_UNDO_MS = 10_000;
 
@@ -3055,6 +2512,8 @@ function RowActionsMenu({
   brandId,
   onEdit,
   onToggleActive,
+  workStatus,
+  onWorkStatusChange,
   onImprove,
   onSuggestContent,
   onOpenSuggestion,
@@ -3068,6 +2527,9 @@ function RowActionsMenu({
   brandId: string;
   onEdit: () => void;
   onToggleActive: () => void;
+  /** The prompt's work status, set from its own submenu (the Work column starts hidden). */
+  workStatus: PromptWorkStatus | null;
+  onWorkStatusChange: (status: PromptWorkStatus | null) => void;
   onImprove: () => void;
   /** One content opportunity for this prompt (PROMPT-006). */
   onSuggestContent: () => void;
@@ -3087,6 +2549,7 @@ function RowActionsMenu({
   const tWaiting = useTranslations('prompts.waiting');
   const tSheet = useTranslations('prompts.positionsSheet');
   const tMenu = useTranslations('prompts.rowMenu');
+  const tWork = useTranslations('prompts.workStatus');
   const tCommon = useTranslations('common');
   const router = useRouter();
   // With the month's quota used up, or without an active plan, a prompt that
@@ -3094,8 +2557,8 @@ function RowActionsMenu({
   // asks as it opens.
   const [openSuggestionId, setOpenSuggestionId] = useState<string | null>(null);
   const canOpenSuggestion = suggestDisabledReason !== null || noPlan;
-  // A draft already being written for the prompt opens instead of a second
-  // one; undefined while the menu asks.
+  // A draft already being written for the prompt: Open draft, with New
+  // article beside it for a second page; undefined while the menu asks.
   const [draftId, setDraftId] = useState<string | null | undefined>(undefined);
   const lookUp = (open: boolean) => {
     if (!open) return;
@@ -3136,6 +2599,26 @@ function RowActionsMenu({
               ? tWaiting('track')
               : tMenu('resume')}
         </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className="gap-2">
+            <ListChecks className="h-3.5 w-3.5" />
+            {tWork('setLabel')}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            {[...WORK_STATUS_ORDER, null].map((s) => (
+              <DropdownMenuItem
+                key={s ?? 'none'}
+                className="gap-2"
+                onClick={() => onWorkStatusChange(s)}
+              >
+                <Check
+                  className={cn('h-3.5 w-3.5', workStatus === s ? 'opacity-100' : 'opacity-0')}
+                />
+                {s ? tWork(s) : tWork('none')}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuItem className="gap-2" onClick={onImprove}>
           <TrendingUp className="h-3.5 w-3.5" />
           {tMenu('improve')}
@@ -3165,13 +2648,19 @@ function RowActionsMenu({
           </DropdownMenuItem>
         )}
         {draftId ? (
-          <DropdownMenuItem
-            className="gap-2"
-            onClick={() => router.push(contentEditorPath(draftId))}
-          >
-            <FileText className="h-3.5 w-3.5" />
-            {t('openDraft')}
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem
+              className="gap-2"
+              onClick={() => router.push(contentEditorPath(draftId))}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {t('openDraft')}
+            </DropdownMenuItem>
+            <DropdownMenuItem className="gap-2" onClick={onCreateContent}>
+              <FilePlus className="h-3.5 w-3.5" />
+              {t('createAnother')}
+            </DropdownMenuItem>
+          </>
         ) : (
           <DropdownMenuItem
             className="gap-2"
@@ -3257,13 +2746,11 @@ function PromptCellText({
   id,
   text,
   previewLabel,
-  compact,
 }: {
   handle: ClampedTextHandle;
   id: string;
   text: string;
   previewLabel: string;
-  compact: boolean;
 }) {
   const [ref, cut] = useTextCut<HTMLAnchorElement>();
   return (
@@ -3275,55 +2762,13 @@ function PromptCellText({
           <Link
             ref={ref}
             href={`/dashboard/prompts/${id}`}
-            data-prompt-text={compact ? 'compact' : 'full'}
-            className={cn(
-              'min-w-0 flex-1 wrap-break-word whitespace-normal transition-colors hover:text-primary hover:underline',
-              compact && 'line-clamp-2',
-            )}
+            data-prompt-text=""
+            className="min-w-0 flex-1 wrap-break-word whitespace-normal transition-colors hover:text-primary hover:underline"
           />
         }
       />
       {cut ? <ClampedTextPreview label={previewLabel} heading={text} /> : null}
     </>
-  );
-}
-
-/**
- * Full text | Compact, in the table's filter row: how the Prompt column
- * shows each prompt. Shared by the Table and Locations views.
- */
-function PromptTextViewSwitch({
-  value,
-  onChange,
-}: {
-  value: PromptTextView;
-  onChange: (view: PromptTextView) => void;
-}) {
-  const t = useTranslations('prompts.textView');
-  return (
-    <div
-      role="group"
-      aria-label={t('label')}
-      className="inline-flex gap-0.5 rounded-full bg-muted p-0.5"
-    >
-      {PROMPT_TEXT_VIEWS.map((view) => (
-        <button
-          key={view}
-          type="button"
-          aria-pressed={value === view}
-          title={t(`${view}Hint`)}
-          onClick={() => onChange(view)}
-          className={cn(
-            'h-7 rounded-full px-3 text-xs transition-colors',
-            value === view
-              ? 'bg-background font-medium text-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {t(view)}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -3334,7 +2779,7 @@ function AllPromptsTab({
   prompts: allRows,
   activeBrandId,
   volumeByPromptId,
-  estimateByPromptId,
+  demandByPromptId,
   visibility,
   positions,
   rangeLabel,
@@ -3345,6 +2790,7 @@ function AllPromptsTab({
   onTableViewsChange,
   improvingSeed,
   volumesPending,
+  volumesAnalyzing = false,
   locationFilter,
   notices,
   trackNow,
@@ -3357,7 +2803,13 @@ function AllPromptsTab({
   onChatView,
   slots,
   locationQuota = null,
+  suggestionCount = null,
+  onSuggestPrompts,
 }: {
+  /** Suggestions waiting on the Suggestions tab, for the Suggest prompts button; null until read. */
+  suggestionCount?: number | null;
+  /** Opens the Suggestions tab: the Suggest prompts button by Columns, always in sight. */
+  onSuggestPrompts?: () => void;
   loading: boolean;
   /** The last read failed: say so and offer to read again, never "No prompts yet". */
   failed: boolean;
@@ -3365,8 +2817,8 @@ function AllPromptsTab({
   prompts: Prompt[];
   activeBrandId: string;
   volumeByPromptId: Map<string, PromptVolume>;
-  /** Each volume as an estimate, keyed like volumeByPromptId (PROMPT-013). */
-  estimateByPromptId: Map<string, VolumeEstimate>;
+  /** Each prompt's Demand; a prompt with none has not enough data yet. */
+  demandByPromptId: Map<string, PromptDemandDetail>;
   visibility: Record<string, PromptVisibilitySummary>;
   /** The Positions column per prompt id. */
   positions: Record<string, PromptPositionCell>;
@@ -3387,6 +2839,11 @@ function AllPromptsTab({
   improvingSeed: Record<string, ImprovingAction>;
   /** The volumes aren't in yet: Volume and Competition wait in their cells. */
   volumesPending: boolean;
+  /**
+   * A volume analysis is running (the nightly one, or a new brand's first):
+   * the cells it is filling in say their figures are on their way.
+   */
+  volumesAnalyzing?: boolean;
   /** The page's Location filter, in the filter row; null when there is one location. */
   locationFilter?: React.ReactNode;
   /**
@@ -3401,6 +2858,8 @@ function AllPromptsTab({
   trackNow?: {
     /** The active prompts with no answers yet. */
     noAnswers: ReadonlySet<string>;
+    /** Asked for with Track now and still without answers: "Arriving now". */
+    arriving: ReadonlySet<string>;
     /** A run is starting: the button waits for it. */
     busy: boolean;
     onTrack: (prompts: Prompt[]) => void;
@@ -3434,9 +2893,15 @@ function AllPromptsTab({
   const tManagers = useTranslations('managersOnly');
   const failureToast = useFailureToast();
   const tPrompts = useTranslations('prompts');
+  const tVolumes = useTranslations('prompts.volumeInsights');
+  // The active prompts a running analysis is filling in: their Volume and
+  // Competition cells say the figures are on their way, not a dash.
+  const volumeOnItsWay = (p: Prompt) =>
+    volumesAnalyzing && p.isActive && !volumeByPromptId.has(p.id);
   // One tooltip for every prompt and topic the table cuts short.
   const fullText = useMemo(() => createClampedTextHandle(), []);
-  const volumeNote = useMemo(() => createEstimateNoteHandle(), []);
+  // One Demand card for every row's bars.
+  const demandCard = useMemo(() => createDemandCardHandle(), []);
   const tUsage = useTranslations('prompts.usage');
   const format = useFormatter();
   const locale = intlLocaleOf(useLocale());
@@ -3446,6 +2911,8 @@ function AllPromptsTab({
   const tErrors = useTranslations('prompts.errors');
   const serverError = useServerErrorText();
   const tPerformance = useTranslations('prompts.performance');
+  const tStage = useTranslations('prompts.stage');
+  const tFunnel = useTranslations('insights.funnel');
   const tStatus = useTranslations('prompts.status');
   const tWaiting = useTranslations('prompts.waiting');
   const statusLabel = (value: PromptStatusFilter) =>
@@ -3474,12 +2941,17 @@ function AllPromptsTab({
   // the brand's shared one, else today's. Read with the rows, so the table
   // opens on them.
   const columns = visibleColumns(effectiveView(tableViews.mine, tableViews.brand));
+  // The Improve link sits in the Work cell; with Work hidden (the default),
+  // under the prompt's position, whose panel it opens.
+  const workShown = columns.includes('work');
   const tLocations = useTranslations('prompts.locations');
+  const tBoard = useTranslations('prompts.board');
   const tMetrics = useTranslations('prompts.locations.metrics');
-  // Table, or the Locations view (PROMPT-015b), kept in the URL (?layout=locations).
-  const [layout, setLayout] = useState<'table' | 'locations'>('table');
+  // Table, the Locations view (PROMPT-015b) or the Board (one column per work
+  // status), kept in the URL (?layout=locations, ?layout=board).
+  const [layout, setLayout] = useState<PromptLayout>('table');
   useEffect(() => {
-    setLayout(readUrlChoice('layout', ['table', 'locations'] as const, 'table'));
+    setLayout(readUrlChoice('layout', PROMPT_LAYOUTS, 'table'));
   }, []);
   const prefetchLocations = () => {
     const regions = matrixLocations(filtered);
@@ -3487,15 +2959,7 @@ function AllPromptsTab({
       loadLocationMatrix(activeBrandId, positionsWindow, regions).catch(() => {});
     }
   };
-  // Full text (the default) or Compact for the Prompt column, in both views,
-  // remembered per browser.
-  const [textView, setTextView] = useState<PromptTextView>(() => readPromptTextView());
-  const changeTextView = (next: PromptTextView) => {
-    setTextView(next);
-    writePromptTextView(next);
-  };
-  const compactText = textView === 'compact';
-  const changeLayout = (next: 'table' | 'locations') => {
+  const changeLayout = (next: PromptLayout) => {
     setLayout(next);
     const params = new URLSearchParams(window.location.search);
     if (next === 'table') params.delete('layout');
@@ -3926,6 +3390,8 @@ function AllPromptsTab({
   const [workFilter, setWorkFilter] = useState<'all' | 'none' | PromptWorkStatus>('all');
   // Where the brand stands in each prompt's answers: Best, Good, Late, Missing.
   const [performanceFilter, setPerformanceFilter] = useState<PerformanceFilter>('all');
+  // The funnel stage by each prompt's intent: Learn (TOFU), Compare (MOFU), Choose (BOFU).
+  const [stageFilter, setStageFilter] = useState<StageFilter>('all');
   // Custom tags (#2151): all prompts, or only those carrying one.
   // Custom tags (#2151, #2378): any set of them, all or any matching.
   const [tagFilter, setTagFilter] = useState<string[]>([]);
@@ -3960,10 +3426,14 @@ function AllPromptsTab({
     [positionsRange],
   );
   // A brand switch or reload that drops the prompt must not leave its panel up.
-  const openPositions = useMemo(() => {
-    const p = positionsId ? prompts.find((row) => row.id === positionsId) : undefined;
-    return p ? { id: p.id, text: p.text } : null;
-  }, [positionsId, prompts]);
+  const positionsRow = useMemo(
+    () => (positionsId ? prompts.find((row) => row.id === positionsId) : undefined),
+    [positionsId, prompts],
+  );
+  const openPositions = useMemo(
+    () => (positionsRow ? { id: positionsRow.id, text: positionsRow.text } : null),
+    [positionsRow],
+  );
   // Adjust-state-during-render (as in usePagination): clear the id once the
   // list has loaded without it, so the URL drops it too.
   if (!loading && positionsId && !openPositions) setPositionsId(null);
@@ -4099,7 +3569,8 @@ function AllPromptsTab({
   }, []);
 
   // Search, prompt status and work status first: the Performance counts are
-  // out of these.
+  // out of these. The Board has no Work filter: its columns are the statuses.
+  const board = layout === 'board';
   const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = [...prompts];
@@ -4109,7 +3580,7 @@ function AllPromptsTab({
       );
     }
     list = list.filter((p) => matchesStatusFilter(p, statusFilter, now));
-    if (workFilter !== 'all') {
+    if (workFilter !== 'all' && !board) {
       list = list.filter((p) =>
         workFilter === 'none' ? statusOf(p) === null : statusOf(p) === workFilter,
       );
@@ -4122,7 +3593,7 @@ function AllPromptsTab({
       );
     }
     return list;
-  }, [prompts, search, statusFilter, workFilter, tagFilter, tagMatch, statusOf, now]);
+  }, [prompts, search, statusFilter, workFilter, board, tagFilter, tagMatch, statusOf, now]);
   const tagOptions = useMemo(
     () => [...new Set(prompts.flatMap((p) => p.tags ?? []))].sort(),
     [prompts],
@@ -4140,20 +3611,69 @@ function AllPromptsTab({
     if (live.length !== tagFilter.length) setTagFilter(live);
   }
 
+  // Each prompt's funnel stage, by the intent its volume analysis read. Until
+  // then, the stage it was written for, when it came from a staged suggestion,
+  // By topic or setup (00610); else none.
+  const stageOf = useCallback(
+    (p: Prompt) => stageOfIntent(volumeByPromptId.get(p.id)?.intent) ?? p.funnelStage ?? null,
+    [volumeByPromptId],
+  );
+  // The two menus count for each other: Performance out of the stage picked,
+  // the stages out of the performance picked.
+  const staged = useMemo(
+    () =>
+      stageFilter === 'all'
+        ? searched
+        : searched.filter((p) => matchesStage(stageOf(p), stageFilter)),
+    [searched, stageFilter, stageOf],
+  );
+  const stageSummary = useMemo(
+    () =>
+      stageSummaries(
+        performanceFilter === 'all'
+          ? searched
+          : searched.filter((p) => positions[p.id]?.performance === performanceFilter),
+        stageOf,
+        // A prompt with no answers in the range shows a dash, so it isn't averaged in.
+        (p) => (visibility[p.id] ? (visibility[p.id].score ?? 0) : null),
+      ),
+    [searched, performanceFilter, positions, stageOf, visibility],
+  );
+  const stageName = (stage: StageFilter) =>
+    stage === 'all' || stage === 'none'
+      ? tStage(stage)
+      : tFunnel('stageLabel', {
+          name: tFunnel(`stage.${stage}.name`),
+          code: tFunnel(`stage.${stage}.code`),
+        });
+  // The trigger names the choice; the menu adds its prompts and their average
+  // visibility, which wait for the volumes: until then no prompt has a stage.
+  const stageItems = STAGE_FILTERS.map((value) => ({ value, label: stageName(value) }));
+  const stageNumbers = (value: StageFilter) => {
+    if (volumesPending) return null;
+    const { count, visibility: average } = stageSummary[value];
+    return average === null || value === 'all' || value === 'none'
+      ? format.number(count)
+      : tStage('summary', {
+          count: format.number(count),
+          visibility: format.number(average, { maximumFractionDigits: 0 }),
+        });
+  };
+
   const performanceCounts = useMemo(() => {
     const counts: Record<PerformanceFilter, number> = {
-      all: searched.length,
+      all: staged.length,
       best: 0,
       good: 0,
       late: 0,
       missing: 0,
     };
-    for (const p of searched) {
+    for (const p of staged) {
       const performance = positions[p.id]?.performance;
       if (performance) counts[performance] += 1;
     }
     return counts;
-  }, [searched, positions]);
+  }, [staged, positions]);
   // The menu's options, each with its count, as the old "Late or missing · N" read.
   const performanceItems = PERFORMANCE_FILTERS.map((value) => ({
     value,
@@ -4169,8 +3689,8 @@ function AllPromptsTab({
   const filtered = useMemo(() => {
     const list =
       performanceFilter === 'all'
-        ? [...searched]
-        : searched.filter((p) => positions[p.id]?.performance === performanceFilter);
+        ? [...staged]
+        : staged.filter((p) => positions[p.id]?.performance === performanceFilter);
     if (latenessOrder) {
       // Equally far behind: the more visible prompt first, as the table opens.
       const score = (p: Prompt) => visibility[p.id]?.score ?? 0;
@@ -4181,25 +3701,19 @@ function AllPromptsTab({
       );
     }
 
-    const rowOf = (p: Prompt) => {
-      const volume = volumeByPromptId.get(p.id);
-      return {
-        createdAt: p.createdAt,
-        visibility: visibility[p.id],
-        position: positions[p.id],
-        volume: volume && {
-          estAiVolume: volume.estAiVolume,
-          confidence: estimateByPromptId.get(p.id)?.confidence,
-        },
-      };
-    };
+    const rowOf = (p: Prompt) => ({
+      createdAt: p.createdAt,
+      visibility: visibility[p.id],
+      position: positions[p.id],
+      demand: demandByPromptId.get(p.id)?.total ?? null,
+    });
 
     const sorted = list.sort((a, b) => comparePromptSortRows(activeSort, rowOf(a), rowOf(b), dir));
     // Until a column is picked, prompts added within the last day lead: Track
     // on Insights opens this table to show them.
     return isAllPromptsSortKey(rawSort) ? sorted : newFirst(sorted, now);
   }, [
-    searched,
+    staged,
     performanceFilter,
     latenessOrder,
     rawSort,
@@ -4207,8 +3721,7 @@ function AllPromptsTab({
     dir,
     visibility,
     positions,
-    volumeByPromptId,
-    estimateByPromptId,
+    demandByPromptId,
     now,
   ]);
 
@@ -4216,7 +3729,7 @@ function AllPromptsTab({
   // changes the visible row set (search text, sort column, sort direction, work
   // status filter) so usePagination jumps back to page 0 automatically when
   // any filter or sort changes — satisfying the issue's acceptance criteria.
-  const promptsResetKey = `${search}::${statusFilter}::${workFilter}::${performanceFilter}::${activeSort}::${dir}`;
+  const promptsResetKey = `${search}::${statusFilter}::${workFilter}::${performanceFilter}::${stageFilter}::${activeSort}::${dir}`;
   // From every row, pending deletes included, so the title agrees with the
   // usage cards until a delete actually lands after its Undo window.
   const statusCounts = useMemo(() => countByStatus(allRows, now), [allRows, now]);
@@ -4342,10 +3855,24 @@ function AllPromptsTab({
 
   // The columns, by id, in today's order; the view picks and orders them (PROMPT-015a).
   const headCells: Record<PromptColumnId, React.ReactNode> = {
-    topic: <TableHead key="topic">{tColumns('labels.topic')}</TableHead>,
+    topic: (
+      <ColHead key="topic" tooltip={tTips('topic')}>
+        {tColumns('labels.topic')}
+      </ColHead>
+    ),
+    stage: (
+      <ColHead key="stage" className="text-center" tooltip={tTips('stage')}>
+        {tColumns('labels.stage')}
+      </ColHead>
+    ),
     status: (
       <ColHead key="status" className="text-center" tooltip={tTips('status')}>
         {tColumns('labels.status')}
+      </ColHead>
+    ),
+    platforms: (
+      <ColHead key="platforms" tooltip={tTips('platforms')}>
+        {tColumns('labels.platforms')}
       </ColHead>
     ),
     work: (
@@ -4408,7 +3935,6 @@ function AllPromptsTab({
     volume: (
       <SortableHead
         key="volume"
-        className="text-end"
         tooltip={tTips('volume')}
         sortKey="volume"
         activeSort={latenessOrder ? null : activeSort}
@@ -4467,16 +3993,18 @@ function AllPromptsTab({
   return (
     <Card data-tour="positions">
       {/* The filters first, then what they show: the count, the status
-          filter's note and, at the right, the prompts missing volume and
-          competition. The line sits apart from the filters, with the table. */}
+          filter's note and, at the right, the quiet notes. The line sits
+          apart from the filters, with the table. */}
       <CardHeader className="gap-2 pb-2">
-        <div className="flex flex-wrap items-center gap-2" data-filter-row>
+        {/* 6px apart, so the filters, Columns and Prompt öner fit one line at
+            1440px with the menu open (owner, 12 Dec 2026). */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2" data-filter-row>
           <div
             role="group"
             aria-label={tLocations('view')}
-            className="inline-flex gap-0.5 rounded-full bg-muted p-0.5"
+            className="inline-flex gap-0.5 rounded-full p-0.5 bg-transparent dark:bg-muted/40"
           >
-            {(['table', 'locations'] as const).map((l) => (
+            {PROMPT_LAYOUTS.map((l) => (
               <button
                 key={l}
                 type="button"
@@ -4487,12 +4015,10 @@ function AllPromptsTab({
                 onFocus={l === 'locations' ? prefetchLocations : undefined}
                 className={cn(
                   'h-7 rounded-full px-3 text-xs transition-colors',
-                  layout === l
-                    ? 'bg-background font-medium text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground',
+                  layout === l ? SEGMENT_ON + ' font-medium' : SEGMENT_OFF,
                 )}
               >
-                {tLocations(l)}
+                {l === 'board' ? tBoard('layout') : tLocations(l)}
               </button>
             ))}
           </div>
@@ -4501,11 +4027,9 @@ function AllPromptsTab({
             onValueChange={(v) => onStatusFilterChange((v as PromptStatusFilter | null) ?? 'all')}
             items={STATUS_FILTERS.map((value) => ({ value, label: statusLabel(value) }))}
           >
-            <SelectTrigger
-              // "Waiting for a spot" needs the room.
-              className="h-8 w-40 text-xs"
-              aria-label={tStatus('label')}
-            >
+            {/* Each filter is as wide as its choice (owner, 12 Dec 2026), so
+                Columns and Prompt öner fit on the filters' row. */}
+            <SelectTrigger className="h-8 text-xs" aria-label={tStatus('label')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -4516,25 +4040,28 @@ function AllPromptsTab({
               ))}
             </SelectContent>
           </Select>
-          <Select
-            value={workFilter}
-            onValueChange={(v) => setWorkFilter((v as typeof workFilter) ?? 'all')}
-          >
-            <SelectTrigger className="h-8 w-32 text-xs">
-              <SelectValue placeholder={tPrompts('workFilter.all')}>
-                {(value) =>
-                  tPrompts(WORK_FILTER_LABELS[(value as string) ?? 'all'] ?? 'workFilter.all')
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(WORK_FILTER_LABELS).map(([value, key]) => (
-                <SelectItem key={value} value={value}>
-                  {tPrompts(key)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {/* The Board has no Work filter: its columns are the work statuses. */}
+          {!board && (
+            <Select
+              value={workFilter}
+              onValueChange={(v) => setWorkFilter((v as typeof workFilter) ?? 'all')}
+            >
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue placeholder={tPrompts('workFilter.all')}>
+                  {(value) =>
+                    tPrompts(WORK_FILTER_LABELS[(value as string) ?? 'all'] ?? 'workFilter.all')
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(WORK_FILTER_LABELS).map(([value, key]) => (
+                  <SelectItem key={value} value={value}>
+                    {tPrompts(key)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           {locationFilter}
           <TagFilter
             tagOptions={tagOptions}
@@ -4549,7 +4076,7 @@ function AllPromptsTab({
             items={performanceItems}
           >
             <SelectTrigger
-              className="h-8 w-36 text-xs"
+              className="h-8 text-xs"
               aria-label={tPerformance('label')}
               title={tPerformance('title')}
             >
@@ -4563,16 +4090,47 @@ function AllPromptsTab({
               ))}
             </SelectContent>
           </Select>
-          <div className="relative w-60">
-            <Search className="absolute start-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-            <Input
-              placeholder={tCommon('searchPrompts')}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="ps-8 h-8 text-xs"
-            />
-          </div>
-          <PromptTextViewSwitch value={textView} onChange={changeTextView} />
+          <Select
+            value={stageFilter}
+            onValueChange={(v) => setStageFilter((v as StageFilter | null) ?? 'all')}
+            items={stageItems}
+          >
+            <SelectTrigger
+              className="h-8 text-xs"
+              aria-label={tFunnel('filter')}
+              title={tStage('title')}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {stageItems.map((item) => (
+                <Fragment key={item.value}>
+                  {item.value === 'none' && <SelectSeparator />}
+                  <SelectItem
+                    value={item.value}
+                    title={
+                      item.value === 'all'
+                        ? undefined
+                        : item.value === 'none'
+                          ? tStage('noneHint')
+                          : tFunnel(`stage.${item.value}.hint`)
+                    }
+                  >
+                    <span>{item.label}</span>
+                    {stageNumbers(item.value) !== null && (
+                      <span
+                        data-stage-numbers
+                        className="ms-auto ps-4 text-xs text-muted-foreground tabular-nums"
+                      >
+                        {stageNumbers(item.value)}
+                      </span>
+                    )}
+                  </SelectItem>
+                  {item.value === 'all' && <SelectSeparator />}
+                </Fragment>
+              ))}
+            </SelectContent>
+          </Select>
           {layout === 'table' && (
             <ColumnsPanel
               brandId={activeBrandId}
@@ -4583,6 +4141,37 @@ function AllPromptsTab({
               locations={trackedLocations}
             />
           )}
+          {onSuggestPrompts && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-action="prompts.suggestPrompts"
+              title={tPrompts('suggestButton.title')}
+              onClick={onSuggestPrompts}
+              className="h-8 gap-1.5 border-gold text-xs shadow-[0_0_0_1px_var(--gold)] hover:bg-[color-mix(in_oklab,var(--gold)_10%,var(--card))]"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {tPrompts('suggestButton.label')}
+              {suggestionCount ? (
+                <span className="rounded-full bg-[color-mix(in_oklab,var(--gold)_22%,var(--card))] px-1.5 py-px text-[11px] font-semibold tabular-nums">
+                  {tPrompts('suggestButton.ready', { count: suggestionCount })}
+                </span>
+              ) : null}
+            </Button>
+          )}
+          {/* Search last, at the right and wider (owner, 12 Dec 2026): too wide
+              for what's left of the filters' line, it goes under them, and
+              shares that line with Prompt öner when the window is narrower. */}
+          <div data-search className="relative ms-auto w-full sm:w-80">
+            <Search className="absolute start-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              placeholder={tCommon('searchPrompts')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="ps-8 h-8 text-xs"
+            />
+          </div>
         </div>
         <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
@@ -4612,7 +4201,7 @@ function AllPromptsTab({
         </div>
       </CardHeader>
       <CardContent className="p-0">
-        {onEditPrompt && (selectedPrompts.length > 0 || showDeleteProgress) && (
+        {onEditPrompt && !board && (selectedPrompts.length > 0 || showDeleteProgress) && (
           <BulkActionBar
             count={selectedPrompts.length}
             activeCount={selectedPrompts.filter((p) => p.isActive).length}
@@ -4687,7 +4276,6 @@ function AllPromptsTab({
             rows={filtered}
             pageRows={pageRows}
             window={positionsWindow}
-            compactText={compactText}
             onOpenCell={(promptId, region) => openPositionsPanel(promptId, 'platforms', region)}
             onTrack={
               onEditPrompt
@@ -4721,8 +4309,28 @@ function AllPromptsTab({
                 : undefined
             }
           />
+        ) : board ? (
+          filtered.length > 0 && (
+            <div className="px-4 pb-4 pt-1 sm:px-6">
+              <PromptBoard
+                prompts={filtered}
+                statusOf={statusOf}
+                visibility={visibility}
+                positions={positions}
+                onStatusChange={
+                  onEditPrompt
+                    ? guard(
+                        (prompt: Prompt, status: PromptWorkStatus | null) =>
+                          handleStatusChange(prompt, status),
+                        { action: tActions('setWorkStatus') },
+                      )
+                    : undefined
+                }
+              />
+            </div>
+          )
         ) : (
-          <Table stickyHeader stickyFirstColumn>
+          <Table stickyHeader stickyFirstColumn scrollHint>
             {latenessOrder && (
               <TableCaption className="sr-only">{tPerformance('order')}</TableCaption>
             )}
@@ -4736,10 +4344,16 @@ function AllPromptsTab({
                         onCheckedChange={() => setSelectedIds(toggleAll(pageIds, selectedIds))}
                         aria-label={tPrompts('table.selectPage')}
                       />
-                      {tCommon('prompt')}
+                      <span className="inline-flex items-center gap-1">
+                        {tCommon('prompt')}
+                        <InfoTip content={tTips('prompt')} />
+                      </span>
                     </div>
                   ) : (
-                    tCommon('prompt')
+                    <span className="inline-flex items-center gap-1">
+                      {tCommon('prompt')}
+                      <InfoTip content={tTips('prompt')} />
+                    </span>
                   )}
                 </TableHead>
                 {columns.map((id) => {
@@ -4765,6 +4379,8 @@ function AllPromptsTab({
             <TableBody>
               {pageRows.map((p) => {
                 const vol = volumeByPromptId.get(p.id);
+                const demand = demandByPromptId.get(p.id);
+                const stage = stageOf(p);
                 const vis = visibility[p.id];
                 const status = promptStatus(p, now);
                 // With no answers (in a location column, or at all), it waits for
@@ -4790,6 +4406,7 @@ function AllPromptsTab({
                       region={regionFilter || undefined}
                       window={positionsWindow}
                       awaiting={awaiting}
+                      trackedNow={trackNow?.arriving.has(p.id)}
                     />
                   ) : (
                     <span className="text-xs text-muted-foreground">—</span>
@@ -4812,6 +4429,36 @@ function AllPromptsTab({
                       )}
                     </TableCell>
                   ),
+                  stage: (
+                    <TableCell key="stage" className="text-center">
+                      {volumesPending ? (
+                        <Skeleton data-volume-pending className="mx-auto h-4 w-10" />
+                      ) : !stage && volumeOnItsWay(p) ? (
+                        // Read from the prompt's intent by the analysis on its way.
+                        <span
+                          data-stage-analyzing
+                          role="img"
+                          aria-label={tVolumes('analyzing')}
+                          title={tVolumes('analyzing')}
+                          className="inline-flex text-muted-foreground"
+                        >
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        </span>
+                      ) : stage ? (
+                        <span
+                          className="text-xs font-medium text-muted-foreground"
+                          title={tStage('cell', {
+                            stage: stageName(stage),
+                            hint: tFunnel(`stage.${stage}.hint`),
+                          })}
+                        >
+                          {tFunnel(`stage.${stage}.code`)}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                  ),
                   status: (
                     <TableCell key="status" className="text-center">
                       <Badge
@@ -4827,6 +4474,11 @@ function AllPromptsTab({
                       >
                         {statusLabel(status)}
                       </Badge>
+                    </TableCell>
+                  ),
+                  platforms: (
+                    <TableCell key="platforms" className="whitespace-nowrap">
+                      <PlatformMarks platforms={p.platforms} />
                     </TableCell>
                   ),
                   work: (
@@ -4935,6 +4587,14 @@ function AllPromptsTab({
                           ) : (
                             <PositionValue cell={positions[p.id]} vis={vis} />
                           )}
+                          {!workShown && improving[p.id] && (
+                            <div>
+                              <ImprovingLink
+                                action={improving[p.id]}
+                                onOpen={() => openPositionsPanel(p.id, 'improve')}
+                              />
+                            </div>
+                          )}
                         </div>
                         <div className="w-6">
                           {/* Whenever it has answers: a prompt never named is the one to open. */}
@@ -4955,17 +4615,24 @@ function AllPromptsTab({
                     </TableCell>
                   ),
                   volume: (
-                    <TableCell key="volume" className="text-end">
+                    <TableCell key="volume">
                       {volumesPending ? (
-                        <Skeleton data-volume-pending className="ms-auto h-4 w-16" />
-                      ) : vol ? (
-                        <EstimateRange
-                          estimate={estimateByPromptId.get(p.id)!}
-                          handle={volumeNote}
-                          className="text-sm font-semibold"
-                        />
+                        <Skeleton data-volume-pending className="h-4 w-16" />
+                      ) : demand ? (
+                        <DemandCell handle={demandCard} prompt={p.text} detail={demand} />
+                      ) : volumeOnItsWay(p) ? (
+                        <span
+                          data-volume-analyzing
+                          title={tVolumes('cellAnalyzingHint')}
+                          className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                        >
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          {tVolumes('analyzing')}
+                        </span>
                       ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
+                        <span data-demand-none className="text-xs text-muted-foreground">
+                          {tColumns('demandNone')}
+                        </span>
                       )}
                     </TableCell>
                   ),
@@ -4974,6 +4641,19 @@ function AllPromptsTab({
                       <div className="flex justify-center">
                         {volumesPending ? (
                           <Skeleton data-volume-pending className="h-4 w-10" />
+                        ) : !vol && volumeOnItsWay(p) ? (
+                          // Empty bars, pulsing: the figure is on its way.
+                          <div
+                            data-volume-analyzing
+                            role="img"
+                            aria-label={tVolumes('analyzing')}
+                            title={tVolumes('cellAnalyzingHint')}
+                            className="inline-flex animate-pulse items-center gap-0.5"
+                          >
+                            {Array.from({ length: 5 }, (_, i) => (
+                              <div key={i} className="h-4 w-1 rounded-sm bg-muted-foreground/25" />
+                            ))}
+                          </div>
                         ) : (
                           <CompetitionBars
                             index={vol?.competitionIndex ?? null}
@@ -5023,8 +4703,17 @@ function AllPromptsTab({
                 return (
                   <TableRow
                     key={p.id}
-                    className="hover:bg-muted/50"
+                    className={cn(
+                      'hover:bg-muted/50',
+                      opensPositionsPanel(vis) && 'cursor-pointer',
+                    )}
                     data-state={selectedIds.has(p.id) ? 'selected' : undefined}
+                    // A click on the row's free space opens See positions, as the
+                    // chart button does (which stays, for the keyboard).
+                    onClick={(event) => {
+                      if (opensPositionsPanel(vis) && isRowOwnClick(event, window.getSelection()))
+                        openPositionsPanel(p.id);
+                    }}
                   >
                     {/* Pinned on the left with the checkbox (stickyFirstColumn), on the
                         card's background, so the prompt stays in view as the table
@@ -5046,7 +4735,6 @@ function AllPromptsTab({
                           id={p.id}
                           text={p.text}
                           previewLabel={tPrompts('showFullText')}
-                          compact={compactText}
                         />
                         <AskAboutThis
                           reference={{ type: 'prompt', id: p.id, label: p.text }}
@@ -5084,6 +4772,7 @@ function AllPromptsTab({
                               region={loc.region}
                               window={positionsWindow}
                               awaiting={awaiting}
+                              trackedNow={trackNow?.arriving.has(p.id)}
                               className="font-normal"
                             />
                           ) : value === null ? (
@@ -5105,6 +4794,11 @@ function AllPromptsTab({
                           onToggleActive={guard(() => void toggleActive(p), {
                             action: tActions(p.isActive ? 'pausePrompts' : 'resumePrompts'),
                           })}
+                          workStatus={statusOf(p)}
+                          onWorkStatusChange={guard(
+                            (s: PromptWorkStatus | null) => handleStatusChange(p, s),
+                            { action: tActions('setWorkStatus') },
+                          )}
                           onImprove={() => openPositionsPanel(p.id, 'improve')}
                           onSuggestContent={guard(() => void suggestContent(p), {
                             action: tActions('suggestContent'),
@@ -5139,17 +4833,31 @@ function AllPromptsTab({
           </Table>
         )}
         <ClampedTextTooltip handle={fullText} />
-        <EstimateNoteTooltip handle={volumeNote} />
-        <TablePager
-          page={promptsPager.page}
-          totalPages={promptsPager.totalPages}
-          total={filtered.length}
-          start={promptsPager.start}
-          end={promptsPager.end}
-          onPage={promptsPager.setPage}
-        />
+        <DemandCardTooltip handle={demandCard} />
+        {!board && (
+          <TablePager
+            page={promptsPager.page}
+            totalPages={promptsPager.totalPages}
+            total={filtered.length}
+            start={promptsPager.start}
+            end={promptsPager.end}
+            onPage={promptsPager.setPage}
+          />
+        )}
         {filtered.length === 0 &&
-          (performanceFilter !== 'all' && searched.length > 0 ? (
+          (stageFilter !== 'all' && searched.length > 0 && staged.length === 0 ? (
+            // Rows are there, just none at this stage: lead back to them.
+            <div className="py-10 text-center text-sm text-muted-foreground">
+              {tStage('empty', { stage: stageFilter, label: stageName(stageFilter) })}{' '}
+              <button
+                type="button"
+                onClick={() => setStageFilter('all')}
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                {tStage('showAll')}
+              </button>
+            </div>
+          ) : performanceFilter !== 'all' && staged.length > 0 ? (
             // Rows are there, just none in this group: lead back to them.
             <div className="py-10 text-center text-sm text-muted-foreground">
               {tPerformance('none', { label: tPerformance(performanceFilter) })}{' '}
@@ -5230,6 +4938,15 @@ function AllPromptsTab({
         brandId={activeBrandId}
         onStartContent={setContentPreset}
         contentSent={contentSent}
+        workStatus={positionsRow ? statusOf(positionsRow) : null}
+        // Admins and managers set it in the header, as from the row menu.
+        onWorkStatusChange={
+          onEditPrompt && positionsRow
+            ? guard((s: PromptWorkStatus | null) => handleStatusChange(positionsRow, s), {
+                action: tActions('setWorkStatus'),
+              })
+            : undefined
+        }
       />
       <NewContentDialog
         open={contentPreset !== null}
@@ -5286,50 +5003,3 @@ function AllPromptsTab({
 }
 
 // ─── Similar Topics List ──────────────────────────────────────────────────────
-
-/**
- * Aggregates related keyword clusters across all prompts. Keywords can appear
- * in multiple prompts (e.g. "most reliable luxury cars"), so we sum their
- * volumes and keep a unique row per normalised keyword to avoid duplicate
- * React keys and double-counted totals.
- */
-function SimilarTopicsList({ volumes }: { volumes: PromptVolume[] }) {
-  const t = useTranslations('prompts.similarTopics');
-  const sorted = aggregatePromptVolumeClusters(volumes).slice(0, 8);
-
-  const maxVol = sorted[0]?.volume || 1;
-
-  return (
-    <div className="w-full space-y-2">
-      {sorted.map((item) => {
-        const key = item.keyword.trim().toLowerCase();
-        return (
-          <div key={key} className="flex items-center gap-2 text-xs">
-            <span
-              className="w-32 shrink-0 text-muted-foreground truncate"
-              title={
-                item.occurrences > 1
-                  ? t('keywordIn', { keyword: item.keyword, count: item.occurrences })
-                  : item.keyword
-              }
-            >
-              {item.keyword}
-            </span>
-            <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
-              <div
-                className="h-full rounded-full bg-foreground/60 transition-all"
-                style={{ width: `${(item.volume / maxVol) * 100}%` }}
-              />
-            </div>
-            <span className="w-12 text-end font-medium tabular-nums text-foreground">
-              {formatCompactNumber(item.volume)}
-            </span>
-          </div>
-        );
-      })}
-      {sorted.length === 0 && (
-        <p className="text-xs text-muted-foreground text-center py-4">{t('noKeywords')}</p>
-      )}
-    </div>
-  );
-}

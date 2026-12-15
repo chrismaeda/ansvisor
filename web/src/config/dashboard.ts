@@ -12,6 +12,7 @@ import {
   ShoppingBag,
   Sparkles,
   Target,
+  TrendingDown,
   Users,
 } from 'lucide-react';
 import type { Feature } from '@/config/plans';
@@ -107,9 +108,9 @@ export interface NavGroup {
 /**
  * The left menu (the owner's decisions of 2026-11-17, from the mockup,
  * replacing 2026-11-11's order): analytics before execution. Chat first, in
- * no group. ANALYTICS, with Prompts first (adding prompts is the way in, and
- * where everyone lands: config/home.ts), then Visibility, Competitors, AI
- * Referral Traffic and Ads, last and only with ADS_ENABLED. EXECUTION:
+ * no group. ANALYTICS, with Visibility first (the result, owner 2026-12-06),
+ * then Prompts (the way in, where a brand with no answers lands:
+ * config/home.ts), Competitors, AI Referral Traffic and Ads, last and only with ADS_ENABLED. EXECUTION:
  * the Action Center first, as a group of its own tabs (Today, Actions,
  * Signals, Agents, at its own address so its menu section, links and Chat's
  * routes stay, only with the new Chat on and a plan with agents, and
@@ -138,28 +139,12 @@ export const dashboardNav: NavGroup[] = [
   {
     title: 'Analytics',
     items: [
-      // Prompts first: adding prompts is the way in.
-      {
-        title: 'Prompts',
-        href: '/dashboard/prompts',
-        icon: Globe,
-        children: [
-          { title: 'Tracked Prompts', href: '/dashboard/prompts/tracked' },
-          { title: 'Prompt Suggestions', href: '/dashboard/prompts/suggestions' },
-          // Was the Topics page (/dashboard/topics, which redirects here).
-          { title: 'Topics', href: '/dashboard/prompts/topics' },
-          { title: 'Query Fan-outs', href: '/dashboard/prompts/fan-outs' },
-          // Named Volumes on the menu and its tab (nav.promptsInsights, the
-          // owner's mockup of 2026-11-30); the title and the address stay, so
-          // its links keep working.
-          { title: 'Prompts Insights', href: '/dashboard/prompts/insights' },
-        ],
-      },
       // Brand Visibility (the owner's mockup): one page with its tabs, a
       // group like Prompts and Content. Each tab keeps its page's address
       // (Mentions & Sentiment, Citations and Product Visibility were items
       // of their own), so every link to them still opens them and each
-      // stays a menu section of its own (menu access). Products is Product
+      // stays a menu section of its own (menu access), as Lost this week is
+      // (owner, 2026-12-09), though its address is under Overview's. Products is Product
       // Visibility (ECOM-spec), for brands that sell online on a plan with
       // it (owner, 2026-11-06), as its tab.
       {
@@ -169,6 +154,7 @@ export const dashboardNav: NavGroup[] = [
         requiredFeature: 'basic_insights',
         children: [
           { title: 'Overview', href: '/dashboard/insights' },
+          { title: 'Lost this week', href: '/dashboard/insights/lost', icon: TrendingDown },
           { title: 'Mentions', href: '/dashboard/mentions', icon: MessageCircleMore },
           { title: 'Citations', href: '/dashboard/citations', icon: Quote },
           {
@@ -181,8 +167,25 @@ export const dashboardNav: NavGroup[] = [
           },
         ],
       },
-      // The head-to-head with each competitor, after Visibility, whose
-      // Leaderboard still opens it.
+      // Prompts after Visibility (owner, 2026-12-06): the result first, then
+      // what is measured. A brand with no answers still lands on Tracked
+      // Prompts (config/home.ts).
+      {
+        title: 'Prompts',
+        href: '/dashboard/prompts',
+        icon: Globe,
+        children: [
+          { title: 'Tracked Prompts', href: '/dashboard/prompts/tracked' },
+          { title: 'Prompt Suggestions', href: '/dashboard/prompts/suggestions' },
+          // Was the Topics page (/dashboard/topics, which redirects here).
+          { title: 'Topics', href: '/dashboard/prompts/topics' },
+          { title: 'Query Fan-outs', href: '/dashboard/prompts/fan-outs' },
+          // Volumes (/dashboard/prompts/insights) was removed on 2026-12-14:
+          // users see a Demand level on Tracked instead, and its address opens Tracked.
+        ],
+      },
+      // The head-to-head with each competitor, after Visibility and Prompts;
+      // Visibility's Leaderboard still opens it.
       {
         title: 'Competitors',
         href: '/dashboard/competitors',
@@ -218,6 +221,7 @@ export const dashboardNav: NavGroup[] = [
         href: '/dashboard/action-center',
         icon: Target,
         children: [
+          { title: 'Playbook', href: '/dashboard/action-center/playbook' },
           { title: 'Today', href: '/dashboard/action-center/today' },
           { title: 'Actions', href: '/dashboard/action-center/actions' },
           { title: 'Signals', href: '/dashboard/action-center/signals' },

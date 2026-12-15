@@ -4,6 +4,7 @@ import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 import {
   actionContextTags,
+  isManualAction,
   actionEventText,
   actionGoal,
   actionTexts,
@@ -12,6 +13,7 @@ import {
   humanizeKind,
   labelInitials,
   pickedAssignee,
+  singleTargetName,
   taskText,
 } from './display';
 import { ACTION_KINDS } from './registry';
@@ -54,8 +56,8 @@ describe('actionTexts', () => {
     expect(() => actionGoal(kind, t)).not.toThrow();
   });
 
-  it("holds copy for all sixty-two definitions, the AC plan's and Ads', the eleven person-sent kinds, the catalog check's and Business Hub's two", () => {
-    expect(ACTION_KINDS).toHaveLength(80);
+  it("holds copy for the library's definitions less the three retired (F08, G11, G13), the AC plan's and Ads', the eleven person-sent kinds, the catalog check's and Business Hub's two", () => {
+    expect(ACTION_KINDS).toHaveLength(77);
   });
 
   it('names the weekly Business Hub reminder after the last entry’s days, with no signals tag', () => {
@@ -102,6 +104,37 @@ describe('actionTexts', () => {
     expect(actionContextTags({ ...resolved, status: 'new', signalCount: 2 }, tPage)).toEqual([
       '2 signals',
     ]);
+  });
+
+  it('marks an action added by hand, and only that one, with its prompts counted', () => {
+    const tPage = (key: string, values?: Record<string, string | number>) => {
+      const value = key
+        .split('.')
+        .reduce<unknown>(
+          (node, part) => (node as Record<string, unknown> | undefined)?.[part],
+          messages.actionCenter.actionsPage,
+        );
+      if (typeof value !== 'string') throw new Error(`missing message: ${key}`);
+      return value.replace(/\{count, plural, one \{[^}]*\} other \{([^}]*)\}\}/, (_m, other) =>
+        String(other).replace('#', String(values?.count ?? '')),
+      );
+    };
+    const manual = action({
+      kind: 'chat_finding',
+      signalCount: 0,
+      payload: {
+        source: 'manual',
+        title: 'Publish the page',
+        targetEntity: 'prompts',
+        targetCount: 2,
+      },
+    });
+    expect(isManualAction(manual)).toBe(true);
+    expect(actionContextTags(manual, tPage)).toEqual(['Added by hand', '2 prompts']);
+    expect(actionTexts(manual, t).title).toBe('Publish the page');
+    const fromChat = action({ kind: 'chat_finding', signalCount: 0, payload: { source: 'chat' } });
+    expect(isManualAction(fromChat)).toBe(false);
+    expect(actionContextTags(fromChat, tPage)).toEqual([]);
   });
 
   it('names the ChatGPT Business Hub setup for where claiming is open, or the waitlist, with its evidence', () => {
@@ -254,10 +287,10 @@ describe('actionTexts', () => {
     );
   });
 
-  it('names a topic opportunity after its topic and demand (VIS-011)', () => {
+  it('names a topic opportunity after its topic, without its guessed AI searches (VIS-011)', () => {
     const payload = { topicName: 'GEO tools for agencies', demand: 92_000 };
     expect(actionTexts(action({ kind: 'topic_opportunity', payload }), t).title).toBe(
-      'Capture 46,000–190,000/mo of estimated AI demand in GEO tools for agencies',
+      'Capture the AI demand in GEO tools for agencies',
     );
     const tags = actionContextTags(
       action({ kind: 'topic_opportunity', payload, signalCount: 0 }),
@@ -490,6 +523,28 @@ describe('taskText', () => {
 
     expect(text).toContain('gemini-web');
     expect(text).toContain('chatgpt-web');
+  });
+
+  it("says an action's only target by name in its tasks", () => {
+    const task = {
+      taskKey: 'analyze_country_gap',
+      title: null,
+      titleParams: { count: 1, entity: 'regions' },
+    };
+    const payload = {
+      targetEntity: 'regions',
+      targetCount: 1,
+      targets: [{ id: 'United Kingdom', label: 'United Kingdom' }],
+    };
+    expect(taskText(task, t, singleTargetName(payload))).toBe(
+      'Compare visibility across United Kingdom',
+    );
+    // Without a name, the count (this file's plain translator reads it "1 regions").
+    expect(taskText(task, t)).toMatch(/^Compare visibility across 1 region/);
+    // More than one: counted.
+    expect(singleTargetName({ ...payload, targetCount: 2 })).toBe('');
+    expect(singleTargetName({ ...payload, removedKeys: ['United Kingdom'] })).toBe('');
+    expect(singleTargetName(null)).toBe('');
   });
 
   it('falls back to the plain message when nothing was resolvable', () => {
@@ -979,6 +1034,37 @@ describe('actionTexts naming what the action is about', () => {
     ).toBe('Close the gap with Northbound Roasters, starting with “best coffee subscription”');
   });
 
+  it('names the region and the first fan-out query, not "1 region" or "5 queries"', () => {
+    expect(
+      actionTexts(
+        item('expand_country_visibility', {
+          targetEntity: 'regions',
+          targetCount: 1,
+          targets: [{ id: 'United Kingdom', label: 'United Kingdom' }],
+          region: 'United Kingdom',
+        }),
+        tx,
+      ).title,
+    ).toBe('Expand AI visibility in United Kingdom');
+    expect(
+      actionTexts(
+        item('capture_fanout_opportunities', {
+          targetEntity: 'queries',
+          targetCount: 5,
+          targets: [{ id: 'crm for agencies', label: 'crm for agencies', prompts: 2 }],
+        }),
+        tx,
+      ).title,
+    ).toBe('Capture fan-out opportunities across “crm for agencies” and 4 more queries');
+    // No name to give (an older action): the count, as before.
+    expect(
+      actionTexts(
+        item('expand_country_visibility', { targetEntity: 'regions', targetCount: 1 }),
+        tx,
+      ).title,
+    ).toBe('Expand AI visibility in 1 region');
+  });
+
   it('names the first prompt and how many more', () => {
     const payload = {
       targetEntity: 'prompts',
@@ -995,6 +1081,25 @@ describe('actionTexts naming what the action is about', () => {
     expect(
       actionTexts(item('protect_visibility', { ...payload, removedKeys: ['p1'] }), tx).title,
     ).toBe('Protect visibility across 3 prompts');
+  });
+
+  it('names the cited site a source action is about, or how many', () => {
+    const payload = {
+      targetEntity: 'sources',
+      targetCount: 1,
+      targets: [{ id: 'reddit.com', label: 'reddit.com' }],
+    };
+    expect(actionTexts(item('earn_third_party_presence', payload), tx).title).toBe(
+      'Get mentioned on sites AI answers cite: reddit.com',
+    );
+    expect(
+      actionTexts(item('capture_competitor_cited_sources', { ...payload, targetCount: 3 }), tx)
+        .title,
+    ).toBe('Get mentioned where answers name your competitors: reddit.com and 2 more sites');
+    // No name to give: its count.
+    expect(
+      actionTexts(item('earn_third_party_citations', { ...payload, targets: [] }), tx).title,
+    ).toBe('Get links to your pages from sites that mention you: 1 source');
   });
 
   it('says why a content opportunity matters instead of where it came from', () => {

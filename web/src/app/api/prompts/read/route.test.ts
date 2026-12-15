@@ -9,9 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const BRAND = '33333333-3333-3333-3333-333333333333';
 let user: { id: string } | null;
 
-vi.mock('@/lib/supabase/server', () => ({
-  createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) } }),
-}));
+const client = vi.hoisted(() => ({ auth: { getUser: async () => ({ data: { user } }) } }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => client }));
 const reads = vi.hoisted(() => ({
   getPromptsPageData: vi.fn(),
   getPromptVolumes: vi.fn(),
@@ -74,7 +73,11 @@ describe('POST /api/prompts/read', () => {
     const res = await post({ read: 'volumes', args: [BRAND] });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      data: { volumes: [], quota: null, status: { running: true, total: 3, analyzed: 1, done: 1 } },
+      data: {
+        volumes: [],
+        quota: null,
+        status: { running: true, total: 3, analyzed: 1, done: 1 },
+      },
     });
     expect(reads.getPromptVolumes).toHaveBeenCalledWith(BRAND);
     expect(reads.getVolumeAnalysisStatus).toHaveBeenCalledWith(BRAND);
@@ -84,7 +87,9 @@ describe('POST /api/prompts/read', () => {
     reads.getPromptVolumes.mockResolvedValue({ volumes: [], quota: null });
     reads.getVolumeAnalysisStatus.mockRejectedValue(new Error('timeout'));
     const res = await post({ read: 'volumes', args: [BRAND] });
-    expect(await res.json()).toEqual({ data: { volumes: [], quota: null, status: null } });
+    expect(await res.json()).toEqual({
+      data: { volumes: [], quota: null, status: null },
+    });
 
     reads.getPromptVolumes.mockRejectedValue(new Error('Server error: 429'));
     expect((await post({ read: 'volumes', args: [BRAND] })).status).toBe(500);

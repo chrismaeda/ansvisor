@@ -60,6 +60,9 @@ const SERVER_ONLY = [
   'cited_page_features',
   'cloro_pending_tasks',
   'competitor_timeline_scans',
+  // A Content draft's client approval links (00606): the web's server reads them by
+  // their token's hash, or after the member's own draft read and brand access.
+  'content_share_links',
   // The brands whose Topics and Perception reads use the summed rollups (00536).
   'fast_rollups_ready',
   'insights_rollup_rebuilds',
@@ -76,12 +79,18 @@ const SERVER_ONLY = [
   'notification_sends',
   'prompt_improve_suggestions',
   'signal_runs',
+  // Every page address a brand's sitemap lists (00581): the page inventory's, matched on.
+  'site_sitemap_urls',
   // What was posted to a brand's Slack channel (00515, #2139): its dedupe and error codes.
   'slack_posts',
   'suggestion_relevance_usage',
   // The Topics tab's summed rollups (00536), as their sources.
   'topics_competitor_daily',
   'topics_prompt_daily',
+  // Lost's stored views per brand: the week (00595) and 30 days (00598), read
+  // through visibility_lost_prompts and visibility_lost_period.
+  'visibility_lost_month_snapshots',
+  'visibility_lost_snapshots',
 ];
 
 /**

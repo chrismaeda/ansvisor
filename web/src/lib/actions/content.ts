@@ -7,8 +7,9 @@ import { apiFailure, type ApiFailure } from '@/lib/api-failure';
 import type { ContentUsage } from '@/lib/content-usage';
 import { assertWritable } from '@/lib/subscription-guard';
 import type { NoPlanMark } from '@/lib/billing/no-plan';
-import type { QuestionVolume } from '@/lib/content/question-volume';
 import { workflowDestination, type WorkflowDestination } from '@/lib/content/workflow-destination';
+import type { OpportunityMaturity } from '@/lib/content/maturity';
+import type { OpportunityStageCounts } from '@/lib/content/opportunity-stage';
 
 const AEO_SERVER_URL = API_BASE_URL;
 
@@ -168,6 +169,12 @@ export async function getOpportunities(
     /** Suggested on or after / before (ISO), CONTENT-002. */
     createdFrom?: string;
     createdTo?: string;
+    /** '1' leaves out new pages whose topic the site already has pages like (item 10). */
+    hideOnSite?: string;
+    /** A funnel stage of its question's intent, or `none` (opportunity-stage.ts). */
+    stage?: string;
+    /** '1' also counts them by stage, the stage filter aside: the page's stage row. */
+    withStages?: string;
     limit?: number;
     offset?: number;
     sort?: string;
@@ -186,6 +193,16 @@ export async function getOpportunities(
     sentCount: number;
     signalCount: number;
   };
+  /**
+   * Whether the brand's opportunities are a Preview or were firmed up lately
+   * (maturity.ts), read with the list; null says nothing. Older APIs send none.
+   */
+  maturity?: OpportunityMaturity | null;
+  /**
+   * With `withStages`, how many each stage holds under the other filters;
+   * null when they couldn't be counted. Older APIs send none.
+   */
+  stages?: OpportunityStageCounts | null;
 }> {
   const session = await getSession();
 
@@ -199,6 +216,9 @@ export async function getOpportunities(
   if (filters?.source) params.set('source', filters.source);
   if (filters?.createdFrom) params.set('created_from', filters.createdFrom);
   if (filters?.createdTo) params.set('created_to', filters.createdTo);
+  if (filters?.hideOnSite) params.set('hide_on_site', filters.hideOnSite);
+  if (filters?.stage) params.set('stage', filters.stage);
+  if (filters?.withStages) params.set('with_stages', filters.withStages);
   if (filters?.limit) params.set('limit', String(filters.limit));
   if (filters?.offset) params.set('offset', String(filters.offset));
   if (filters?.sort) params.set('sort', filters.sort);
@@ -217,6 +237,24 @@ export async function getOpportunities(
   }
 
   return res.json();
+}
+
+/**
+ * Content's Board (?view=board): each status's first opportunities and its
+ * count, read side by side in one call, since a page's server actions run
+ * one at a time. The filters are the list's, without its status.
+ */
+export async function getOpportunityColumns(
+  brandId: string,
+  filters: Omit<NonNullable<Parameters<typeof getOpportunities>[1]>, 'status' | 'offset' | 'limit'>,
+  columns: { status: string; limit: number }[],
+): Promise<{ status: string; opportunities: ContentOpportunity[]; total: number }[]> {
+  return Promise.all(
+    columns.map(async ({ status, limit }) => {
+      const data = await getOpportunities(brandId, { ...filters, status, limit });
+      return { status, opportunities: data.opportunities, total: data.total };
+    }),
+  );
 }
 
 export interface OpportunityPrompt {
@@ -382,6 +420,28 @@ export async function getOpportunityAvailability(
   return res.json();
 }
 
+/**
+ * Whether the brand's opportunities are a Preview, ranked on demand in its
+ * first week, or were firmed up lately and what moved (maturity.ts). Null
+ * when there is nothing to say, and when it can't be read: the notice is an
+ * aside, never a reason for the page to fail.
+ */
+export async function getOpportunityMaturity(brandId: string): Promise<OpportunityMaturity | null> {
+  const session = await sessionOrNull();
+  if (!session) return null;
+  try {
+    const res = await fetch(`${AEO_SERVER_URL}/api/content/brand/${brandId}/maturity`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { notice?: OpportunityMaturity | null };
+    return body.notice ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getOpportunity(id: string): Promise<ContentOpportunity> {
   const session = await getSession();
 
@@ -412,21 +472,6 @@ export async function getOpportunityBasket(id: string): Promise<OpportunityBaske
   }
 
   return res.json();
-}
-
-/**
- * An opportunity's volume: its question's, the prompt it is shown with
- * (question-volume.ts). Null when the prompt isn't the brand's or has none.
- */
-export async function getQuestionVolume(
-  brandId: string,
-  promptId: string,
-): Promise<QuestionVolume | null> {
-  const supabase = await createClient();
-  // Imported here: the admin client is created at module load and needs the
-  // service-role env, which only this read uses (as tracking.ts does).
-  const { readQuestionVolume } = await import('@/lib/content/question-volume-read');
-  return readQuestionVolume(supabase, brandId, promptId);
 }
 
 export interface BriefQuota extends NoPlanMark {

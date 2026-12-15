@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
+import { Link } from '@/i18n/navigation';
 import { useBrandStore } from '@/stores/use-brand-store';
 import { useFirstRun } from '@/hooks/use-first-run';
 import { getTodayStart, type TodayStart } from '@/lib/actions/today-start';
@@ -25,10 +26,15 @@ import { signalCode } from '@/lib/signals/signal-code';
 import { ActionCenterHeader } from './action-center-header';
 import { ActionCenterTabs } from './action-center-tabs';
 import { FirstDayView } from './today/first-day';
+import { ConversionSetupLine } from './today/conversion-setup-line';
+import { AiRevenueLine } from './today/ai-revenue-line';
+import { DataStatusSection } from './today/data-status';
+import { PlaybookTodayCard } from './today/playbook-card';
 import { FocusSection } from './today/focus-section';
 import { SetupSection, type SetupReopen } from './today/setup-section';
 import { SinceSection } from './today/since-section';
 import { TopicCard } from './today/topic-card';
+import { NewAreasStep } from './today/new-areas-step';
 import { WaitingSection } from './today/waiting-section';
 import {
   EndedAside,
@@ -46,7 +52,7 @@ import {
   useAnswersCell,
   type LoopCell,
 } from './today/today-parts';
-import { useTodayRead, useTodayVisit, type TodayVisitPart } from './today/use-today';
+import { useTodayPart, useTodayRead, useTodayVisit, type TodayVisitPart } from './today/use-today';
 
 /**
  * Which Today the brand gets: read-only after the plan or trial ended, its
@@ -78,6 +84,10 @@ function startFailed(): TodayStart {
     waiting: failed,
     setup: failed,
     standing: failed,
+    playbook: failed,
+    dataStatus: failed,
+    conversionSetup: failed,
+    revenue: failed,
   };
 }
 
@@ -85,8 +95,11 @@ function startFailed(): TodayStart {
 const SUMMARY_ROW = 'grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]';
 
 /**
- * Action Center › Today, the Action Center's first tab (mockup Main): the date, brand and when AI answers
- * last came in, with how many changes and things wait; the loop strip; a
+ * Action Center › Today, where the Action Center opens (mockup Main): the date, brand and when AI answers
+ * last came in, with how many changes and things wait; the loop strip; what
+ * AI visitors brought yesterday, from the Revenue ledger (AiRevenueLine),
+ * or, without it, for an admin or manager whose AI visits come in with
+ * nothing measuring customers, one line to set that up (ConversionSetupLine); a
  * summary row with Waiting for you and Where you stand side by side; then
  * Since yesterday and Today's focus across the page, with New area to
  * track and Finish setting up under them when they show (once hidden with
@@ -111,6 +124,9 @@ export function TodayPage() {
   const t = useTranslations('actionCenter.today');
   const brandId = useBrandStore((s) => s.activeBrandId);
   const brandName = useBrandStore((s) => s.brands.find((b) => b.id === s.activeBrandId)?.name);
+  const brandPaused = useBrandStore(
+    (s) => s.brands.find((b) => b.id === s.activeBrandId)?.isActive === false,
+  );
   const firstRun = useFirstRun();
   const upgrade = useUpgradeDialog();
   const ended = Boolean(upgrade?.isLocked && upgrade.reason === 'ended' && !upgrade.isDemo);
@@ -145,6 +161,10 @@ export function TodayPage() {
   }));
   // The normal day's parts, once the overview says it is one.
   const day = mode === 'normal' ? parts : null;
+  // The playbook's setup phase took Getting started's place (owner decision 1, 2026-12-04):
+  // Finish setting up shows only when the playbook can't be read.
+  const playbookRead = useTodayPart(day?.playbook ?? null);
+  const setupInPlaybook = playbookRead.status !== 'failed';
   const standing = useTodayRead(day?.standing ?? null, () => day!.standing);
   const [firstDayVersion, setFirstDayVersion] = useState(0);
   const reloadFirstDay = useCallback(() => setFirstDayVersion((v) => v + 1), []);
@@ -244,7 +264,10 @@ export function TodayPage() {
   const count = (value: number | null | undefined, key: 'tracked' | 'open' | 'doneWeek') =>
     value === null || value === undefined ? null : tLoop(key, { count: value });
 
-  const prompts: LoopCell = { value: count(ready?.trackedPrompts, 'tracked') };
+  // A paused brand tracks nothing: "Paused", not "0 tracked" (the band above says why).
+  const prompts: LoopCell = {
+    value: brandPaused ? tLoop('paused') : count(ready?.trackedPrompts, 'tracked'),
+  };
   const day1 = mode === 'day1';
   const cells: Record<'prompts' | 'answers' | 'actions' | 'done' | 'results', LoopCell> =
     mode === 'ended'
@@ -265,7 +288,19 @@ export function TodayPage() {
               // What the one open count holds (AC-01): "2 on hold · 5 yours".
               note: ready?.openBreakdown ? tLoop('openBreakdown', ready.openBreakdown) : null,
             },
-            done: { value: count(ready?.doneThisWeek, 'doneWeek') },
+            done: {
+              value: count(ready?.doneThisWeek, 'doneWeek'),
+              // Shipped changes the impact ledger is still measuring (Proof Engine PR 3).
+              note: ready?.measuring ? (
+                <Link
+                  href="/dashboard/reports/impact"
+                  data-loop-measuring
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  {tLoop('measuring', { count: ready.measuring })}
+                </Link>
+              ) : null,
+            },
             results: {
               value:
                 standing.status === 'ready' && standing.data ? (
@@ -298,7 +333,7 @@ export function TodayPage() {
         aside={
           mode === 'ended' ? (
             tEnded('readOnly')
-          ) : mode === 'normal' && setupReopen ? (
+          ) : mode === 'normal' && setupReopen && !setupInPlaybook ? (
             <button
               type="button"
               data-setup-reopen
@@ -342,11 +377,15 @@ export function TodayPage() {
           <EndedChatNote />
         </>
       )}
+      {brandId && day1 && <PlaybookTodayCard read={parts?.playbook ?? null} />}
       {brandId && day1 && (
         <FirstDayView brandId={brandId} visit={visit} load={firstDay} reload={reloadFirstDay} />
       )}
       {brandId && (mode === 'normal' || mode === 'loading') && (
         <div key={brandId} className="space-y-4">
+          <DataStatusSection read={day?.dataStatus ?? null} nowCount={focusCards?.length ?? null} />
+          <AiRevenueLine read={day?.revenue ?? null} />
+          <ConversionSetupLine read={day?.conversionSetup ?? null} revenue={day?.revenue ?? null} />
           <div data-today-row="summary" className={SUMMARY_ROW}>
             <WaitingSection
               brandId={brandId}
@@ -366,6 +405,7 @@ export function TodayPage() {
             onSummary={onSince}
             onSignals={setSinceRead}
           />
+          <PlaybookTodayCard read={day?.playbook ?? null} />
           <FocusSection
             brandId={brandId}
             read={day?.focus ?? null}
@@ -374,14 +414,18 @@ export function TodayPage() {
             title={week ? tFocus('weekTitle') : undefined}
           />
           {topicCardTime(monday, focusCards) && <TopicCard brandId={brandId} />}
-          <SetupSection
-            brandId={brandId}
-            read={day?.setup ?? null}
-            brandName={brandName ?? null}
-            visit={visit}
-            onDone={setSetupDone}
-            onReopen={onSetupReopen}
-          />
+          {/* A brand's first days, before "New area to track" (from day 14). */}
+          <NewAreasStep brandId={brandId} />
+          {!setupInPlaybook && (
+            <SetupSection
+              brandId={brandId}
+              read={day?.setup ?? null}
+              brandName={brandName ?? null}
+              visit={visit}
+              onDone={setSetupDone}
+              onReopen={onSetupReopen}
+            />
+          )}
         </div>
       )}
     </div>

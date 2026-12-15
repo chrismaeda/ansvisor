@@ -4,7 +4,7 @@ route: /dashboard/mentions
 keywords: [mentions, sentiment, brand mentions, mention rate, net sentiment, co-mentioned, mentions tab, search mentions, filter by prompt text, search keywords]
 synonyms: [where AI names my brand, tone of AI answers, brand mentions in AI answers, how AI talks about us, mentions and sentiment page, mentions overview, mentions summary, answers view]
 plan: all
-updated: 2026-11-30
+updated: 2026-12-14
 last_checked: 2026-11-30
 owner: Cihan
 app_version: 0.3.0
@@ -23,7 +23,7 @@ On **Answers**, **Search** is a box across the filter bar. On **Summary** and **
 
 ## Summary view
 
-The **Summary** opens with a summary line: net sentiment and its change, the platform behind most of that change, and the competitors AI usually names next to you. At its end, **Ask why in Chat** opens Chat beside the page with that question and the line in its box, ready to send. Four cards follow: **Total mentions**, **Mention rate**, **Prompts with mentions**, and **Net sentiment** with its positive, neutral and negative split. **Mentions & sentiment over time** draws one point per day; the 24h view has no trend. **By AI platform** compares the platforms and notes when two platforms' net sentiment is 40 or more points apart. **Competitor framing** shows how often AI names each competitor and, under **Also names you**, how many of those answers name you too.
+The **Summary** opens with a summary line on a dark card, as on Visibility: net sentiment and its change, the platform behind most of that change, and the competitors AI usually names next to you. At its end, **Ask why in Chat** opens Chat beside the page with that question and the line in its box, ready to send. Four cards follow: **Total mentions**, **Mention rate**, **Prompts with mentions**, and **Net sentiment** with its positive, neutral and negative split. **Mentions & sentiment over time** draws one point per day; the 24h view has no trend. **By AI platform** compares the platforms and notes when two platforms' net sentiment is 40 or more points apart. **Competitor framing** shows how often AI names each competitor and, under **Also names you**, how many of those answers name you too; your own row shows a dash there.
 
 ## Changes from the previous period
 
@@ -32,6 +32,10 @@ Every change compares the selected period with the period of the same length jus
 ## Answers view
 
 The **Answers** view lists every answer that names your brand, 100 per page. Each row shows the prompt, the platform, the country when the brand tracks more than one, the **Mention context** around your brand, the **Sentiment**, the **Position** (#2 of 5 means named second of five brands), the **Co-mentioned** competitors, the topic and the date. The table's own controls, buttons like **Sort: Newest**, filter by **Sentiment** and **Co-mentioned**, **Group by** prompt or platform, and **Sort** by Newest, Oldest, Most co-mentions or Most negative. Click a row to open the full answer in a side panel.
+
+## When sentiment is off for a brand
+
+Ansvisor's team can turn sentiment analysis off for one brand while your other brands keep theirs, for example when a brand's answers are hard to judge. New answers for that brand are then not analysed and count as neutral; answers analysed before keep their sentiment. The app shows no sentiment for that brand. On this tab, the summary line, cards, platform table, trend and **Answers** leave it out, and so do **Copy summary** and **Export CSV**. Elsewhere, Visibility's **Net sentiment** card, the Action Center's **Positive sentiment** KPI, the prompt, topic and cited page details, Competitors' head-to-head answers, and reports generated while it is off show none either. To turn it off or back on, contact Ansvisor support.
 
 ## Copy summary and Export CSV
 

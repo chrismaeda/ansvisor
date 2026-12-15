@@ -4,8 +4,8 @@ route: /dashboard/settings/menu-access
 keywords: [menu access, hide menu sections, role menu, customize menu, sidebar sections, page tabs, menu preview, connect ai apps, mcp button]
 synonyms: [hide pages from users, left menu per role, restrict menu, simplify sidebar, hide the mcp button]
 plan: all
-updated: 2026-11-30
-last_checked: 2026-11-30
+updated: 2026-12-09
+last_checked: 2026-12-09
 owner: Cihan
 app_version: 0.3.0
 approved: true
@@ -17,11 +17,11 @@ The page has three tabs: **Roles**, **People** (with how many people it lists) a
 
 ## One line per area
 
-The left menu has one line per area, under **Analytics** and **Execution**, and no submenus. Click **Prompts**, **Visibility**, **Action Center** or **Content** to open its first page; its other pages are the tabs at the top of the page, such as **Mentions** and **Citations** under **Visibility**, or **Plan** and **Library** under **Content**. A tab off someone's menu is off their tabs too.
+The left menu has one line per area, under **Analytics** (track, measure and discover) and **Execution** (act, improve and win), and no submenus. In light mode the titles are dark and bold so the two sections stand apart; a short grey line under each title says what it is for. Click **Visibility**, **Prompts**, **Action Center** or **Content** to open its first page; its other pages are the tabs at the top of the page, such as **Lost this week**, **Mentions** and **Citations** under **Visibility**, or **Plan** and **Library** under **Content**. A tab off someone's menu is off their tabs too.
 
 ## Choose what each role sees
 
-The **Roles** tab lists the menu's sections in its groups: **Chat**, **Analytics**, **Execution** and **Bottom of the menu**. Pages that are tabs now (**Mentions**, **Citations** and **Products** under **Visibility**, **Agents** under **Action Center**) sit indented under their area, marked **tab**. Each role has a column, headed by how many sections it sees, such as **12 of 14**. Tick what a role sees; each box is saved as you click it.
+The **Roles** tab lists the menu's sections in its groups: **Chat**, **Analytics**, **Execution** and **Bottom of the menu**. Pages that are tabs now (**Lost this week**, **Mentions**, **Citations** and **Products** under **Visibility**, **Agents** under **Action Center**) sit indented under their area, marked **tab**. **Lost this week** got its own line in December 2026: a role that had **Overview** off sees it until you untick it too. Each role has a column, headed by how many sections it sees, such as **12 of 14**. Tick what a role sees; each box is saved as you click it.
 
 - **Admin** always sees **Everything**.
 - **Action Center** is on everyone's menu and can't be turned off.
@@ -55,4 +55,4 @@ Only admins choose who changes menus. A manager who becomes another role stops c
 
 A person's menu is their role's sections, changed by their own exceptions from **People**, then narrowed to the sections of their work areas, when they picked any. Work areas never take **Connect AI apps** off.
 
-**Action Center** always stays, and nobody takes a section off an admin's menu; only an admin's own work areas narrow it. A section added to Ansvisor later is on everyone's menu until someone hides it.
+**Action Center** always stays, and nobody takes a section off an admin's menu; only an admin's own work areas narrow it. A section added to Ansvisor later is on everyone's menu until someone hides it. **Portfolio**, first in the menu for anyone who can see two brands or more, isn't a section: menus and work areas don't hide it.

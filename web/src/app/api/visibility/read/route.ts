@@ -1,8 +1,14 @@
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
-import { brandHasCitations, getCitationGaps, getCitationsOverview } from '@/lib/actions/citations';
+import {
+  brandHasCitations,
+  getCitationGaps,
+  getCitationOutreach,
+  getCitationsOverview,
+} from '@/lib/actions/citations';
 import { getCompetitors } from '@/lib/actions/competitor';
 import { getDataHealth } from '@/lib/actions/data-health';
+import { getLostAnswers, getLostPrompts } from '@/lib/actions/lost-prompts';
 import { getMentionsOverview, getMentionsPerception, listMentions } from '@/lib/actions/mentions';
 import {
   getCompetitorProducts,
@@ -54,6 +60,8 @@ const READS: Record<VisibilityRead, (brandId: string, ...rest: any[]) => Promise
   insights: getInsightsData,
   insightsSections: getInsightsSections,
   insightsOpportunities: getInsightsOpportunities,
+  lostPrompts: getLostPrompts,
+  lostAnswers: getLostAnswers,
   dataHealth: getDataHealth,
   filterOptions: getBrandFilterOptions,
   trackingWindow: getTrackingWindow,
@@ -65,6 +73,7 @@ const READS: Record<VisibilityRead, (brandId: string, ...rest: any[]) => Promise
   mentionsPerception: getMentionsPerception,
   citationsOverview: getCitationsOverview,
   citationGaps: getCitationGaps,
+  citationOutreach: getCitationOutreach,
   hasCitations: brandHasCitations,
   shoppingMarket: getBrandMarketCountries,
   shoppingFilterOptions: getShoppingFilterOptions,

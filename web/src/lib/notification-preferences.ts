@@ -27,12 +27,14 @@ export const NOTIFICATION_GROUPS = [
   'agents',
   'audit',
   'content',
+  'trial',
   'account',
 ] as const;
 export type NotificationGroup = (typeof NOTIFICATION_GROUPS)[number];
 
 export const NOTIFICATION_KINDS = [
   'daily_pulse',
+  'visibility_threshold',
   'traffic_digest',
   'critical_action',
   'due_actions',
@@ -42,6 +44,7 @@ export const NOTIFICATION_KINDS = [
   'score_dropped',
   'drafts_review',
   'ai_usage',
+  'trial_tips',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -71,7 +74,20 @@ export const NOTIFICATION_KIND_SPECS: readonly NotificationKindSpec[] = [
     group: 'visibility',
     options: ['daily', 'weekly', 'notable', 'off'],
     labels: 'pulse',
-    fallback: 'notable',
+    // In the brand's weekly e-mail, with the other Weekly ones.
+    fallback: 'weekly',
+    brandScoped: true,
+    comingSoon: false,
+  },
+  {
+    // The brand's Visibility score fell below the line its Admins and
+    // Managers set (00607, Visibility score alerts). On: the line is the
+    // team's own choice; each person may still turn it off.
+    kind: 'visibility_threshold',
+    group: 'visibility',
+    options: ['on', 'off'],
+    labels: 'onoff',
+    fallback: 'on',
     brandScoped: true,
     comingSoon: false,
   },
@@ -156,6 +172,16 @@ export const NOTIFICATION_KIND_SPECS: readonly NotificationKindSpec[] = [
     brandScoped: false,
     comingSoon: false,
   },
+  {
+    // The free trial's few e-mails (server lifecycle-emails), for everyone.
+    kind: 'trial_tips',
+    group: 'trial',
+    options: ['on', 'off'],
+    labels: 'onoff',
+    fallback: 'on',
+    brandScoped: false,
+    comingSoon: false,
+  },
 ];
 
 const SPEC_BY_KIND = new Map(NOTIFICATION_KIND_SPECS.map((spec) => [spec.kind, spec]));
@@ -217,8 +243,10 @@ const sameAddress = (address: string) => address.trim().toLowerCase();
 /**
  * What a brand's Pulse settings give a member today, by the rule the senders
  * used before 00554: an empty list is everyone who can see the brand, else
- * only the addresses on it; at the brand's frequency ('notable' with no
- * settings); the digest too, unless it or the Pulse is off.
+ * only the addresses on it; at the brand's frequency; the digest too, unless
+ * it or the Pulse is off. "Only when notable", the brand's default, counts as
+ * Weekly: the team gets it in the brand's weekly e-mail (the server's
+ * carriedOverChoices, pulse/audience.js, reads it the same way).
  */
 export function legacyChoices(
   settings: LegacyPulseSettings | null | undefined,
@@ -228,7 +256,8 @@ export function legacyChoices(
   const listed =
     list.length === 0 ||
     (!!email && list.some((address) => sameAddress(address) === sameAddress(email)));
-  const frequency = (settings?.frequency ?? 'notable') as NotificationFrequency;
+  const saved = (settings?.frequency ?? 'notable') as NotificationFrequency;
+  const frequency: NotificationFrequency = saved === 'notable' ? 'weekly' : saved;
   const pulse: NotificationFrequency =
     listed && fitsKind('daily_pulse', frequency) ? frequency : 'off';
   const digest: NotificationFrequency =

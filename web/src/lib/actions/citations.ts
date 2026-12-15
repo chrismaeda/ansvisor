@@ -12,6 +12,8 @@ import {
 } from '@/lib/citations/classify';
 import { readCitationList } from '@/lib/citations/aggregate-reads';
 import { classifyArticleType } from '@/lib/citations/article-type';
+import { readSiteRoles } from '@/lib/citations/site-roles';
+import { isStoreSite } from '@/lib/citations/stores';
 import { scopeDomainArgs, type CitationsSourceScope } from '@/lib/citations/scope';
 import { citationUrlMatchKey, normalizeCitationUrl } from '@/lib/citations/normalize';
 import { rollupDayWindow, runDayWindow, type DayWindow } from '@/lib/citations/rollup-window';
@@ -78,7 +80,15 @@ export interface CitationUrlRow {
 
 export interface CitationsSourceBreakdown {
   category: SourceCategory;
+  /** The type's sites (domains). */
   count: number;
+  /** The citations of those sites. */
+  citations: number;
+  /**
+   * The type's share of the period's citations, as Source classes reads it,
+   * so "You" here is "Yours" there (owner, 12 Dec 2026). It was a share of
+   * the sites: one site of a thousand read as 0.1% beside Yours' 3%.
+   */
   pct: number;
 }
 
@@ -399,16 +409,20 @@ export async function getCitationsOverview(
 
   const citations = rows.reduce((sum, row) => sum + row.totalCitations, 0);
 
-  const categoryCounts = new Map<SourceCategory, number>();
+  const categoryCounts = new Map<SourceCategory, { sites: number; citations: number }>();
   for (const row of rows) {
-    categoryCounts.set(row.category, (categoryCounts.get(row.category) ?? 0) + 1);
+    const entry = categoryCounts.get(row.category) ?? { sites: 0, citations: 0 };
+    entry.sites += 1;
+    entry.citations += row.totalCitations;
+    categoryCounts.set(row.category, entry);
   }
   const sourceTypeBreakdown: CitationsSourceBreakdown[] = SOURCE_CATEGORIES.map((category) => {
-    const count = categoryCounts.get(category) ?? 0;
+    const entry = categoryCounts.get(category) ?? { sites: 0, citations: 0 };
     return {
       category,
-      count,
-      pct: rows.length > 0 ? Math.round((count / rows.length) * 1000) / 10 : 0,
+      count: entry.sites,
+      citations: entry.citations,
+      pct: citations > 0 ? Math.round((entry.citations / citations) * 1000) / 10 : 0,
     };
   }).filter((b) => b.count > 0);
 
@@ -648,6 +662,176 @@ export async function getCitationGaps(
     totalAnswers > 0 && ourAnswerCount / totalAnswers < GAP_LOW_VISIBILITY_RATIO;
 
   return { gapDomains, byCompetitor, competitors, ourAnswerCount, totalAnswers, lowVisibility };
+}
+
+// ─── Outreach list (growth plan items 13–14) ─────────────────────────────────
+
+/** A page of an outreach site, cited in that many of the site's answers. */
+export interface CitationOutreachPage {
+  url: string;
+  title: string;
+  answers: number;
+}
+
+/** A prompt an outreach site was cited on, in that many of its answers. */
+export interface CitationOutreachPrompt {
+  id: string;
+  text: string;
+  answers: number;
+}
+
+/**
+ * A third-party site AI answers cite when they name a competitor and leave
+ * the brand out, and never where the brand is (Competitor Gaps' rule).
+ */
+export interface CitationOutreachRow {
+  domain: string;
+  category: SourceCategory;
+  /** Answers citing it that name a competitor and not the brand. */
+  answers: number;
+  /** When one of those answers was last given; null when none is left to read. */
+  lastSeen: string | null;
+  /** The competitors those answers name. */
+  competitors: string[];
+  /** Its pages cited most (20 at most), and how many it has in all. */
+  pages: CitationOutreachPage[];
+  pageCount: number;
+  /** The prompts it was cited on most (20 at most), and how many in all. */
+  prompts: CitationOutreachPrompt[];
+  promptCount: number;
+}
+
+export interface CitationOutreach {
+  rows: CitationOutreachRow[];
+  /** Sites that qualify in all, stores left out; the list stops at OUTREACH_MAX_ROWS. */
+  total: number;
+  /** Stores, marketplaces and companies' own sites left out of the list (stores.ts). */
+  stores: number;
+}
+
+const OUTREACH_MAX_ROWS = 200;
+
+interface OutreachDbRow {
+  domain: string;
+  answers: number;
+  last_seen: string | null;
+  competitors: string[] | null;
+  pages: unknown;
+  page_count: number;
+  prompts: unknown;
+  prompt_count: number;
+  total_domains: number;
+}
+
+/** The function's jsonb lists, read defensively: an entry without its key is dropped. */
+function outreachPages(value: unknown): CitationOutreachPage[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const page = entry as { url?: unknown; title?: unknown; answers?: unknown };
+    if (typeof page?.url !== 'string' || !page.url) return [];
+    return [
+      {
+        url: page.url,
+        title: typeof page.title === 'string' ? page.title : '',
+        answers: Number(page.answers ?? 0),
+      },
+    ];
+  });
+}
+
+function outreachPrompts(value: unknown): CitationOutreachPrompt[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const prompt = entry as { id?: unknown; text?: unknown; answers?: unknown };
+    if (typeof prompt?.id !== 'string' || typeof prompt.text !== 'string') return [];
+    return [{ id: prompt.id, text: prompt.text, answers: Number(prompt.answers ?? 0) }];
+  });
+}
+
+/**
+ * The Citations Outreach list: the third-party sites AI answers cite next to
+ * a competitor and never next to the brand, with their pages, the prompts
+ * they were cited on, the competitors named, the answers and when last seen
+ * (citation_outreach, 00601). Only what the answers cite: no contact details.
+ *
+ * The sites are Competitor Gaps' (the same rule and daily rollups), over the
+ * same whole UTC days as the other tabs; a single-prompt filter, or 24h before
+ * the brand's first completed run, reads the days the filters cover. Read as
+ * the member: the function checks the brand is theirs.
+ */
+export async function getCitationOutreach(
+  brandId: string,
+  filters: CitationsFilters,
+): Promise<CitationOutreach> {
+  const supabase = await dbClient();
+
+  const [{ data: brandDomainRows }, { data: competitorRows }, window] = await Promise.all([
+    supabase.from('brand_domains').select('domain').eq('brand_id', brandId),
+    // With the merged ones' (00543): the kept competitor's sites too.
+    competitorDomainRows(supabase, brandId),
+    rollupWindow(supabase, brandId, filters),
+  ]);
+  const brandDomains = (brandDomainRows ?? [])
+    .map((r) => normalizeDomain((r as { domain: string }).domain))
+    .filter(Boolean);
+  const competitorDomains = (competitorRows ?? [])
+    .map((r) => normalizeDomain(r.domain))
+    .filter(Boolean);
+
+  // Days, as the rollups read them; without a rollup window, the days the
+  // filters' own range covers.
+  let days: DayWindow;
+  if (window) {
+    days = window;
+  } else {
+    const { from, to } = resolveDateRange(filters);
+    days = { dayFrom: from?.slice(0, 10), dayTo: to?.slice(0, 10) };
+  }
+
+  const { data, error } = await supabase.rpc('citation_outreach', {
+    p_brand_id: brandId,
+    p_day_from: days.dayFrom,
+    p_day_to: days.dayTo,
+    p_models: modelFilterList(filters.platforms) ?? undefined,
+    p_regions: filters.regions && filters.regions.length > 0 ? filters.regions : undefined,
+    p_topic_ids: filters.topicIds && filters.topicIds.length > 0 ? filters.topicIds : undefined,
+    p_prompt_ids: filters.promptIds && filters.promptIds.length > 0 ? filters.promptIds : undefined,
+    p_brand_domains: brandDomains,
+    p_competitor_domains: competitorDomains,
+    p_min_answers: GAP_MIN_COMPETITOR_ANSWERS,
+    p_limit: OUTREACH_MAX_ROWS,
+  });
+  if (error) throw new Error(error.message);
+
+  const dbRows = (data as OutreachDbRow[] | null) ?? [];
+  const classifyCtx = { brandDomains, competitorDomains };
+  const listed: CitationOutreachRow[] = dbRows.map((row) => ({
+    domain: row.domain,
+    category: classifyDomain(row.domain, classifyCtx),
+    answers: Number(row.answers),
+    lastSeen: row.last_seen ?? null,
+    competitors: row.competitors ?? [],
+    pages: outreachPages(row.pages),
+    pageCount: Number(row.page_count),
+    prompts: outreachPrompts(row.prompts),
+    promptCount: Number(row.prompt_count),
+  }));
+
+  // Stores, marketplaces and companies' own sites won't list the brand: not
+  // sites to reach out to (stores.ts). Known from the roles the source
+  // signals already read, or the pages cited: nothing new is read or paid for.
+  const roles = await readSiteRoles(
+    listed.filter((row) => row.category === 'other').map((row) => row.domain),
+  );
+  const rows = listed.filter(
+    (row) =>
+      !isStoreSite({ category: row.category, role: roles.get(row.domain), pages: row.pages }),
+  );
+  const stores = listed.length - rows.length;
+  // Only the sites read can be checked: the total leaves out the stores among them.
+  const total = Math.max(rows.length, Number(dbRows[0]?.total_domains ?? 0) - stores);
+
+  return { rows, total, stores };
 }
 
 // ─── Existence check (#485) ───────────────────────────────────────────────────

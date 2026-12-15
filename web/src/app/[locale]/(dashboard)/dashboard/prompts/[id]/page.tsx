@@ -39,15 +39,14 @@ import {
   MessageSquareText,
   Quote,
   RotateCw,
-  TrendingUp,
 } from 'lucide-react';
-import { getPromptVolume, type PromptVolumeEstimateRow } from '@/lib/actions/prompt-volume';
-import { promptVolumeEstimate } from '@/lib/volume-estimate';
-import { EstimateBadge, EstimateRange } from '@/components/prompts/volume-estimate';
-import { DemandLevelValue, DemandSection } from '@/components/prompts/demand-card';
+import { DemandSection } from '@/components/prompts/demand-card';
+import { DemandSummary } from '@/components/prompts/demand-bars';
 import { getPromptDemandSignals } from '@/lib/actions/prompt-demand-signals';
+import { getPromptDemand } from '@/lib/actions/action-center';
+import type { PromptDemandDetail } from '@/lib/prompt-demand-level';
 import { getSuggestionSourceStates } from '@/lib/actions/integrations';
-import { DEMAND_SIGNALS, type PromptDemand } from '@/lib/prompt-demand';
+import type { PromptDemand } from '@/lib/prompt-demand';
 import { googleSourceStatus, type GoogleSourceStatus } from '@/lib/traffic-sources';
 import { cn } from '@/lib/utils';
 import { rangePresetShortLabel } from '@/lib/date-range-labels';
@@ -88,6 +87,7 @@ import { HeaderWithAiUsage } from '@/components/ai-usage/ai-usage-meter';
 import { useChatPageContext } from '@/components/chat/panel/chat-panel-context';
 import { rangeChipLabel } from '@/lib/chat/page-context';
 import { viewRows } from '@/lib/chat/page-view';
+import { useSentimentShown } from '@/components/brand-visibility/use-sentiment-shown';
 
 // ─── Date range (kept in sync with the insights page filter bar) ─────────────
 
@@ -212,6 +212,8 @@ function formatTimestamp(iso: string, locale = 'en-US'): string {
 
 function SentimentBadge({ sentiment }: { sentiment: 'positive' | 'neutral' | 'negative' }) {
   const t = useTranslations('prompts.detail');
+  // None when staff turned the brand's sentiment off (00622).
+  if (!useSentimentShown()) return null;
   return (
     <Badge
       variant="outline"
@@ -708,8 +710,6 @@ export default function PromptDetailPage() {
   const [targetUrls, setTargetUrls] = useState<PromptTargetUrl[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The prompt's estimated AI searches (PROMPT-013); no card without one.
-  const [volume, setVolume] = useState<PromptVolumeEstimateRow | null>(null);
-  const tVolumes = useTranslations('prompts.volumeInsights');
   // Its real demand (PROMPT-014): read by the server every night.
   const [demand, setDemand] = useState<PromptDemand | null>(null);
   const [demandFailed, setDemandFailed] = useState(false);
@@ -718,7 +718,10 @@ export default function PromptDetailPage() {
   // The brand's Search Console, for the Demand card's state; bumped on connect.
   const [gscStatus, setGscStatus] = useState<GoogleSourceStatus | null>(null);
   const [sourcesRead, setSourcesRead] = useState(0);
-  const tDemand = useTranslations('promptDemand');
+  // Its Demand as Tracked Prompts shows it: bars from its keywords' Google
+  // searches, and the card with them (owner, 2026-12-14).
+  const [googleDemand, setGoogleDemand] = useState<PromptDemandDetail | null>(null);
+  const tDemandCard = useTranslations('promptDemand.card');
 
   // Workflow data is independent of the date window — load it once per
   // prompt, outside the main load cycle, so date changes don't refetch it.
@@ -737,20 +740,26 @@ export default function PromptDetailPage() {
     };
   }, [promptId]);
 
-  // Like the workflow, the volume doesn't depend on the date window.
+  // Like the workflow, Demand doesn't depend on the date window: ranked among
+  // the brand's prompts, so read once the prompt's brand is known. Nothing
+  // shows when it can't be read.
   useEffect(() => {
+    if (!promptBrandId) return;
     let cancelled = false;
-    getPromptVolume(promptId)
-      .then((row) => {
-        if (!cancelled) setVolume(row);
-      })
-      .catch((err) => console.error('Failed to load prompt volume:', err));
+    setGoogleDemand(null);
+    getPromptDemand(promptBrandId, [promptId]).then(
+      (read) => {
+        if (!cancelled) setGoogleDemand(read[promptId] ?? null);
+      },
+      () => {},
+    );
     return () => {
       cancelled = true;
     };
-  }, [promptId]);
+  }, [promptBrandId, promptId]);
 
-  // Like the volume, the demand doesn't depend on the date window.
+  // Like the workflow, the demand signals don't depend on the date window. No
+  // estimate of AI searches beside them (owner, 2026-12-14).
   useEffect(() => {
     let cancelled = false;
     setDemand(null);
@@ -1065,12 +1074,7 @@ export default function PromptDetailPage() {
           </div>
         )}
         <div className={cn('space-y-6', isRefetching && 'opacity-60')}>
-          <div
-            className={cn(
-              'grid gap-4',
-              kpiGridColumns(3 + (volume ? 1 : 0) + (demand?.level ? 1 : 0)),
-            )}
-          >
+          <div className={cn('grid gap-4', kpiGridColumns(3 + (demand?.level ? 1 : 0)))}>
             <KpiCard
               title={t('kpi.visibility', {
                 mentioned: data.summary.mentionAnswers,
@@ -1090,25 +1094,10 @@ export default function PromptDetailPage() {
               value={formatNumber(data.summary.totalCitations)}
               icon={Quote}
             />
-            {volume && (
+            {googleDemand && (
               <KpiCard
-                title={tVolumes('detailTitle')}
-                value={
-                  <span className="flex flex-col items-start gap-1">
-                    <EstimateRange estimate={promptVolumeEstimate(volume)} />
-                    <EstimateBadge estimate={promptVolumeEstimate(volume)} />
-                  </span>
-                }
-                icon={TrendingUp}
-              />
-            )}
-            {demand?.level && (
-              <KpiCard
-                title={tDemand('kpiTitle', {
-                  signals: demand.signals,
-                  total: DEMAND_SIGNALS.length,
-                })}
-                value={<DemandLevelValue demand={demand} />}
+                title={tDemandCard('title')}
+                value={<DemandSummary detail={googleDemand} />}
                 icon={Activity}
               />
             )}

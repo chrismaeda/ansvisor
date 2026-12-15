@@ -7,7 +7,7 @@ import messages from '../../../messages/en.json';
 /**
  * The left menu, on the real menus, analytics before execution (the owner's
  * mockup, 2026-11-17): Chat (with the new Chat on, the Chat / Workspace
- * switch at the top, not a row); ANALYTICS (Prompts, Visibility, Competitors,
+ * switch at the top, not a row); ANALYTICS (Visibility, Prompts, Competitors,
  * AI Referral Traffic, Ads last); EXECUTION (the Action Center, Content,
  * Audit, Reports); Connect AI apps at its foot. One line per area: the
  * Action Center's Today, Actions, Signals, Agents and History are the tabs
@@ -136,7 +136,7 @@ const groupHeader = (title: string) =>
   container.querySelector<HTMLElement>(`[data-nav-group="${title}"]`);
 
 describe('the menu', () => {
-  it('is ANALYTICS with Prompts first, EXECUTION with the Action Center first, and MCP at its foot, Chat the switch above', async () => {
+  it('is ANALYTICS with Visibility first, EXECUTION with the Action Center first, and MCP at its foot, Chat the switch above', async () => {
     await render();
     // With the new Chat on, Chat is a mode beside the logo, not a row (the redesign).
     expect(container.querySelector('[data-mode="chat"]')?.getAttribute('href')).toBe(
@@ -144,8 +144,8 @@ describe('the menu', () => {
     );
     expect(rows()).toEqual([
       '# Analytics',
-      'Prompts',
       'Visibility',
+      'Prompts',
       'Competitors',
       'AI Referral Traffic',
       '# Execution',
@@ -200,6 +200,7 @@ describe('the menu', () => {
         'reports',
         'prompts',
         'insights',
+        'insights-lost',
         'mentions',
         'citations',
         'shopping',
@@ -307,8 +308,8 @@ describe('the menu', () => {
       (a) => a.getAttribute('href'),
     );
     expect(icons).toEqual([
-      '/dashboard/prompts',
       '/dashboard/insights',
+      '/dashboard/prompts',
       '/dashboard/competitors',
       '/dashboard/traffic',
       '/dashboard/action-center',
@@ -341,8 +342,8 @@ describe('the mobile menu', () => {
     // The menu's items, top to bottom, as the sidebar lists them.
     const items = [
       '/dashboard/chat',
-      '/dashboard/prompts',
       '/dashboard/insights',
+      '/dashboard/prompts',
       '/dashboard/competitors',
       '/dashboard/traffic',
       '/dashboard/ads',
@@ -355,8 +356,9 @@ describe('the mobile menu', () => {
     expect(positions.every((p) => p > -1)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(
-      hrefs.slice(at('/dashboard/action-center') + 1, at('/dashboard/action-center') + 6),
+      hrefs.slice(at('/dashboard/action-center') + 1, at('/dashboard/action-center') + 7),
     ).toEqual([
+      '/dashboard/action-center/playbook',
       '/dashboard/action-center/today',
       '/dashboard/action-center/actions',
       '/dashboard/action-center/signals',

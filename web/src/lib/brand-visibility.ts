@@ -1,6 +1,7 @@
 import { ALL_DATE_PRESETS } from '@/config/date-presets';
 import { MODEL_PROVIDER_LABELS, PLATFORM_LABELS } from '@/config/platform-labels';
 import { PROMPT_RANGE_PRESETS } from '@/config/prompt-options';
+import { periodForRange } from '@/lib/lost-prompts';
 import { DEFAULT_MENTIONS_FILTERS } from '@/lib/mentions-filters';
 import { modelLabel } from '@/lib/model-families';
 import { POSITION_PLATFORMS } from '@/lib/prompt-positions';
@@ -15,9 +16,13 @@ import type { Brand } from '@/types';
  * after them (menu access) stay as they are. The tabs share one layout (the
  * header, the run line and the tabs), which stays mounted while the tab
  * under it changes.
+ *
+ * Lost this week (development plan, item 5) sits beside the Overview, under
+ * its address, so a menu that hides the Overview hides it too.
  */
 export const BRAND_VISIBILITY_TABS = [
   { id: 'overview', href: '/dashboard/insights' },
+  { id: 'lost', href: '/dashboard/insights/lost' },
   { id: 'mentions', href: '/dashboard/mentions' },
   { id: 'citations', href: '/dashboard/citations' },
   { id: 'products', href: '/dashboard/shopping' },
@@ -25,8 +30,12 @@ export const BRAND_VISIBILITY_TABS = [
 
 export type BrandVisibilityTab = (typeof BRAND_VISIBILITY_TABS)[number]['id'];
 
-/** The tabs that share the date range, engine, country and topic: all but Product Visibility. */
-type FilterTab = Exclude<BrandVisibilityTab, 'products'>;
+/**
+ * The tabs that share the date range, engine, country and topic: all but
+ * Product Visibility and Lost this week, which compares fixed weeks on
+ * every engine and shares only the country and topic.
+ */
+type FilterTab = Exclude<BrandVisibilityTab, 'products' | 'lost'>;
 
 /** The tab a pathname (without its locale) is; null off the tabs' own routes. */
 export function brandVisibilityTabOf(pathname: string): BrandVisibilityTab | null {
@@ -201,5 +210,33 @@ export function brandVisibilityTabHref(
     return query ? `${href}?${query}` : href;
   }
   if (tab === 'products' || current === 'products') return href;
-  return `${href}${sharedFilterQuery(tab, readSharedFilters(current, params))}`;
+  // Lost has no engine filter, and its period is a pair of windows: the
+  // country and topic carry, and a range picked elsewhere opens the period
+  // that matches it (24 hours a day, 30 days the 30 days). Its 30 days open
+  // the others on 30 days; its day and week, on their own defaults.
+  if (tab === 'lost' && current !== 'lost') {
+    const carried = new URLSearchParams();
+    const period = periodForRange(readSharedFilters(current, params).range);
+    if (period && period !== 'week') carried.set('period', period);
+    for (const name of ['region', 'topic']) {
+      const value = params.get(name);
+      if (value) carried.set(name, value);
+    }
+    const query = carried.toString();
+    return query ? `${href}?${query}` : href;
+  }
+  // Lost to Lost kept its whole address above.
+  if (tab === 'lost') return href;
+  const from: SharedFilters =
+    current === 'lost'
+      ? {
+          range: params.get('period') === 'month' ? '30d' : '',
+          from: '',
+          to: '',
+          engine: '',
+          region: params.get('region') ?? '',
+          topic: params.get('topic') ?? '',
+        }
+      : readSharedFilters(current, params);
+  return `${href}${sharedFilterQuery(tab, from)}`;
 }

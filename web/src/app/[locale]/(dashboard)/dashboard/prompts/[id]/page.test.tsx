@@ -21,7 +21,6 @@ vi.mock('@/i18n/navigation', () => ({
 vi.mock('@/components/citations/filter-bar', () => ({ buildCitationDetailHref: () => '#' }));
 const getPromptDetail = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/actions/tracking', () => ({ getPromptDetail }));
-vi.mock('@/lib/actions/prompt-volume', () => ({ getPromptVolume: vi.fn(async () => null) }));
 vi.mock('@/lib/actions/prompt-demand-signals', () => ({
   getPromptDemandSignals: vi.fn(async () => ({ unavailable: true })),
 }));
@@ -30,9 +29,9 @@ vi.mock('@/lib/actions/integrations', () => ({
 }));
 vi.mock('@/lib/traffic-sources', () => ({ googleSourceStatus: () => null }));
 vi.mock('@/components/prompts/demand-card', () => ({
-  DemandLevelValue: () => null,
   DemandSection: () => null,
 }));
+vi.mock('@/lib/actions/action-center', () => ({ getPromptDemand: vi.fn(async () => ({})) }));
 const getOpportunities = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/actions/content', () => ({ getOpportunities }));
 vi.mock('@/lib/actions/prompt-workflow', () => ({

@@ -40,12 +40,41 @@ const SCHEMA = join(__dirname, '../../../supabase/schema.sql');
  */
 const OPEN_ACTIONS: Record<string, string> = {
   'organization.ts:updateAccountName': "the person's own profile",
+  'ga4-events.ts:claimGa4Events':
+    "the person's own record of an analytics event handed out (sign_up, trial_start), nothing that runs or costs",
   'organization.ts:updateAccountTimeZone':
     "the person's own profile: the time zone their own times are read in, nothing that costs",
+  'kpi-pins.ts:saveKpiPins':
+    "the person's own profile: the metric cards they keep in Visibility's row (00586), nothing that costs",
   'ui-language.ts:setUiLanguage':
     "the person's own profile: the language of their own screens (00549), nothing that costs",
   'translation-suggestions-review.ts:reviewTranslationSuggestion':
     "Ansvisor staff's own review queue (STAFF_EMAILS), never a customer's workspace; nothing that runs or costs",
+  // The staff Accounts page (00618): Ansvisor staff set a workspace's plan from its
+  // Stripe subscription, which is what a read-only workspace may need to come back.
+  'staff-accounts.ts:assignContractPlan':
+    "Ansvisor staff only (STAFF_EMAILS): links a workspace to its own Stripe subscription's contract plan; nothing that runs or costs",
+  'staff-accounts.ts:changeContractPlan':
+    'Ansvisor staff only (STAFF_EMAILS): moves a contract plan to the other preset of its Stripe subscription; nothing that runs or costs',
+  'staff-accounts.ts:removeContractPlan':
+    "Ansvisor staff only (STAFF_EMAILS): puts a workspace back on its Stripe subscription's standard plan; nothing that runs or costs",
+  'staff-accounts.ts:setAgencyPlans':
+    "Ansvisor staff only (STAFF_EMAILS): shows or hides the agency plans on a workspace's Billing (00621); nothing that runs or costs",
+  // The staff Accounts page (00625): staff stop a whole account, or start it again.
+  'staff-accounts.ts:stopAccount':
+    'Ansvisor staff only (STAFF_EMAILS): makes a workspace read-only so nothing that costs runs for it; columns the client may not write',
+  'staff-accounts.ts:startAccount':
+    'Ansvisor staff only (STAFF_EMAILS): puts back the status a workspace staff stopped had; columns the client may not write',
+  // The staff Sentiment page (00622): the API analyses again the answers saved
+  // neutral while the sentiment analysis failed, across every workspace.
+  'sentiment-repair.ts:startSentimentRepair':
+    "Ansvisor staff only (STAFF_EMAILS): repairs answers the sentiment outage saved as neutral, in every workspace, never one customer's write",
+  // The same page (00622): staff turn one brand's sentiment analysis off or on.
+  'staff-brand-sentiment.ts:setBrandSentiment':
+    'Ansvisor staff only (STAFF_EMAILS): turns a brand’s sentiment analysis off or on, a column the client may not write; nothing that runs or costs',
+  // A brand's page on the staff Accounts page (00624): staff stop a brand, or start it again.
+  'staff-brand-stop.ts:setBrandStopped':
+    'Ansvisor staff only (STAFF_EMAILS): stops a brand so nothing that costs runs for it, or starts it again; a column the client may not write',
   'chat-notices.ts:markChatNoticesRead':
     "the person's own record of seeing a notice (00441), nothing that runs or costs",
   'chat-notices.ts:closeChatNotice':
@@ -59,6 +88,8 @@ const OPEN_ACTIONS: Record<string, string> = {
   'team.ts:acceptInvitation': "the invited person's own account joins",
   'team.ts:revokeInvitation': 'takes back access, never gives it',
   'team.ts:removeMember': 'takes back access, never gives it',
+  'account.ts:deleteMyAccount':
+    "deletes the person's own account and what they gave us: leaving needs no purchase",
   'getting-started.ts:markGettingStartedPageOpened': 'a trace of reading a page',
   'content-images.ts:prepareImageUpload':
     'checks the plan itself (isSubscriptionActive), to answer "plan" instead of throwing',
@@ -130,6 +161,9 @@ const OPEN_ACTIONS: Record<string, string> = {
   // An add-on pack (CHAT-18): only on an active, paid plan.
   'add-ons.ts:startAddOnPurchase':
     'checks the plan itself (subscription_status active), answering trial or no_plan',
+  // Client approval (00606): a client answers a shared draft without signing in.
+  'content-share-answer.ts:answerSharedDraft':
+    "no one is signed in (a client's answer through a draft's share link): it checks the draft's workspace plan itself (subscriptionActiveFor), answering readOnly",
 };
 
 /** Actions that take a brand's own id under another name: file:function → the parameter. */
@@ -155,15 +189,21 @@ const OPEN_ROUTES: Record<string, string> = {
     'an app redeems a code or refreshes its tokens; the MCP calls check the plan (oauthMcpAccess)',
   'oauth/revoke:POST': 'an app ends its own connection: takes back access',
   'settings/ai-providers:DELETE': 'removing a key takes back access',
+  'stripe/add-card:POST': 'billing: starting the plan from a trial without a card',
+  'stripe/agency:POST': 'billing: buying an agency plan',
   'stripe/checkout:POST': 'billing: choosing a plan',
   'stripe/portal:POST': 'billing: the payment method',
   'stripe/promo-code:POST': 'billing: checking a promo code',
   'stripe/subscription:PATCH': 'billing: changing the plan',
   'stripe/subscription:DELETE': 'billing: canceling the plan',
+  'stripe/trial:POST': 'billing: starting the free trial without a card',
   'stripe/webhook:POST': "Stripe's own calls",
+  'content/read:POST': 'reads only',
   'traffic/read:POST': 'reads only',
   'visibility/read:POST': 'reads only',
   'prompts/read:POST': 'reads only (Tracked Prompts: the table and its volumes)',
+  'content/drafts/[id]/export-images:POST':
+    "reads only: a draft's public images for its export, nothing stored or charged",
   // Settings › Connected apps (MCP over OAuth, #2141): Disconnect ends one of
   // the person's own connections.
   'oauth/connections/[id]:DELETE': 'disconnecting an app takes back access',

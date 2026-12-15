@@ -1,5 +1,6 @@
 import supabaseAdmin from '../config/supabase.js';
 import {
+  applyNoCardTrial,
   getPlan,
   hasFeature,
   isWithinLimit,
@@ -110,7 +111,9 @@ async function resolveOrgPlanByOrgId(orgId, { readOnly = false } = {}) {
 
   const { data: org } = await supabaseAdmin
     .from('organizations')
-    .select('plan, subscription_status, plan_overrides, subscription_ends_at')
+    .select(
+      'plan, subscription_status, plan_overrides, subscription_ends_at, trial_without_card, no_card_trial_plan',
+    )
     .eq('id', orgId)
     .single();
 
@@ -127,7 +130,11 @@ async function resolveOrgPlanByOrgId(orgId, { readOnly = false } = {}) {
     );
   }
 
-  const plan = applyTrialAiBudget(applyPlanOverrides(getPlan(org.plan), org), org);
+  // A free trial without a card tracks less until the card is added (00582).
+  const plan = applyNoCardTrial(
+    applyTrialAiBudget(applyPlanOverrides(getPlan(org.plan), org), org),
+    org,
+  );
   return applyTopUps(plan, await topUpsThisPeriod(orgId, org));
 }
 
@@ -195,7 +202,9 @@ export function applyTopUps(plan, topUps) {
  * keeps its own: its trials are a deal's, with its budget.
  */
 export function applyTrialAiBudget(plan, org) {
-  if (org?.subscription_status !== 'trialing' || org.plan === 'enterprise') return plan;
+  // A trial without a card is one while its flag is on (00582), even read active.
+  const trialing = org?.subscription_status === 'trialing' || org?.trial_without_card === true;
+  if (!trialing || org.plan === 'enterprise') return plan;
   const budget = plan.limits.improveMonthlyBudgetUsd ?? -1;
   if (budget === -1) return plan;
   return {
@@ -261,50 +270,6 @@ export async function enforceLimit(userId, limitKey, currentCount) {
     );
   }
   return plan;
-}
-
-/**
- * Enforce monthly volume analysis quota.
- * Returns { plan, remaining, orgId } on success, throws PlanLimitError if quota exceeded.
- */
-export async function enforceVolumeQuota(userId) {
-  const plan = await resolveOrgPlan(userId);
-  const maxAnalyses = plan.limits.maxVolumeAnalyses;
-  if (maxAnalyses === -1) {
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('organization_id')
-      .eq('id', userId)
-      .single();
-    return { plan, remaining: -1, orgId: profile?.organization_id };
-  }
-
-  const { data: profile } = await supabaseAdmin
-    .from('profiles')
-    .select('organization_id')
-    .eq('id', userId)
-    .single();
-
-  if (!profile?.organization_id) {
-    throw new PlanLimitError('No organization found for user.', 400);
-  }
-
-  const periodStart = await quotaPeriodStart(profile.organization_id);
-
-  const { count } = await supabaseAdmin
-    .from('volume_usage')
-    .select('*', { count: 'exact', head: true })
-    .eq('organization_id', profile.organization_id)
-    .gte('used_at', periodStart.toISOString());
-
-  const used = count || 0;
-  if (used >= maxAnalyses) {
-    throw new PlanLimitError(
-      `Monthly volume analysis limit reached (${used}/${maxAnalyses}). Resets when your subscription renews.`,
-    );
-  }
-
-  return { plan, remaining: maxAnalyses - used, orgId: profile.organization_id };
 }
 
 /**

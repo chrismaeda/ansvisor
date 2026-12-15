@@ -29,6 +29,8 @@ import {
 import { RemovedNote } from '@/components/action-center/removed-note';
 import { PRIORITY_BADGE } from './priority-tone';
 import { LowConfidenceTag } from '@/components/action-center/low-confidence-tag';
+import { signedIn } from '@/components/reports/impact-parts';
+import type { ProofTag } from '@/lib/impact/proof';
 import { PastResultTag } from '@/components/action-center/past-result-tag';
 import { RunAgentButton } from '@/components/action-center/run-agent-button';
 import { useDotViewer } from '@/components/layout/menu-dot';
@@ -37,6 +39,7 @@ import { actionDots, localDay, pickDot } from '@/lib/page-dots';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogClose,
@@ -153,6 +156,36 @@ export function ActionStatusBadge({ status }: { status: ActionStatus }) {
     <Badge variant="outline" className={ACTION_STATUS_BADGE[status]}>
       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
       {t(`status.${status}`)}
+    </Badge>
+  );
+}
+
+/**
+ * What the impact ledger says of the change an action shipped (Proof Engine
+ * PR 3): Proven with its net effect, for a Medium or High confidence
+ * Improved, or Measuring while it is Pending. Nothing for any other.
+ */
+export function ProofTagBadge({ tag }: { tag: ProofTag | undefined }) {
+  const t = useTranslations('actionCenter.actionsPage.proofTag');
+  const locale = intlLocaleOf(useLocale());
+  if (!tag) return null;
+  return tag.kind === 'proven' ? (
+    <Badge
+      variant="outline"
+      data-proof-tag="proven"
+      title={t('provenHint')}
+      className="border-green-200 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/30 dark:text-green-300"
+    >
+      {t('proven', { value: signedIn(tag.effect, locale) })}
+    </Badge>
+  ) : (
+    <Badge
+      variant="outline"
+      data-proof-tag="measuring"
+      title={t('measuringHint')}
+      className="text-muted-foreground"
+    >
+      {t('measuring')}
     </Badge>
   );
 }
@@ -460,8 +493,17 @@ export function ActionTable({
   sort,
   onSortChange,
   newIds,
+  checkedIds,
+  onCheckedChange,
+  proofs,
 }: {
   actions: ActionItem[];
+  /** Each action's proof tag, by id (Proof Engine PR 3); none until read. */
+  proofs?: Record<string, ProofTag>;
+  /** With onCheckedChange, each row gets a box and the header one ticks all rows shown. */
+  checkedIds?: Set<string>;
+  /** Ticks (on) or clears the actions with these ids. */
+  onCheckedChange?: (ids: string[], on: boolean) => void;
   /** Actions created since the person's last visit: their rows say New. */
   newIds?: Set<string>;
   onSelect: (action: ActionItem) => void;
@@ -493,12 +535,26 @@ export function ActionTable({
   const locale = intlLocaleOf(useLocale());
   const viewer = useDotViewer();
   const today = localDay(new Date());
+  const ids = actions.map((action) => action.id);
+  const ticked = checkedIds ? ids.filter((id) => checkedIds.has(id)).length : 0;
 
   return (
-    <div className="overflow-x-auto rounded-lg border bg-card">
-      <Table>
+    // On the list's card (owner, 11 Dec 2026): the rows scroll inside it under
+    // a header that stays, so the card's filters stay in view down the list.
+    <div data-slot="action-table">
+      <Table stickyHeader scrollHint>
         <TableHeader>
           <TableRow>
+            {checkedIds && onCheckedChange && (
+              <TableHead className="w-10 pe-0">
+                <Checkbox
+                  aria-label={t('bulk.selectAll')}
+                  data-action="actions.selectAll"
+                  checked={ticked === 0 ? false : ticked === ids.length ? true : 'indeterminate'}
+                  onCheckedChange={(checked) => onCheckedChange(ids, checked === true)}
+                />
+              </TableHead>
+            )}
             <TableHead className="text-xs">{t('table.action')}</TableHead>
             <SortHead
               column="priority"
@@ -527,7 +583,23 @@ export function ActionTable({
             const texts = actionTexts(shownAction(action), tTexts);
             const tags = actionContextTags(action, t);
             return (
-              <TableRow key={action.id} className="cursor-pointer" onClick={() => onSelect(action)}>
+              <TableRow
+                key={action.id}
+                className="cursor-pointer"
+                data-state={checkedIds?.has(action.id) ? 'selected' : undefined}
+                onClick={() => onSelect(action)}
+              >
+                {checkedIds && onCheckedChange && (
+                  // Ticking a box doesn't open the drawer.
+                  <TableCell className="w-10 pe-0" onClick={(e) => e.stopPropagation()}>
+                    <Checkbox
+                      aria-label={t('bulk.selectRow', { title: texts.title })}
+                      data-action="actions.select"
+                      checked={checkedIds.has(action.id)}
+                      onCheckedChange={(checked) => onCheckedChange([action.id], checked === true)}
+                    />
+                  </TableCell>
+                )}
                 <TableCell className="max-w-[380px]">
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border bg-muted/40">
@@ -584,6 +656,7 @@ export function ActionTable({
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-1">
                     <ActionStatusBadge status={action.status} />
+                    <ProofTagBadge tag={proofs?.[action.id]} />
                   </div>
                   <StaleHint action={action} />
                   {action.taskTotal > 0 && (

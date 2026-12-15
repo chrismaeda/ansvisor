@@ -75,8 +75,8 @@ export async function POST(req: Request) {
           : undefined,
       );
   } else {
-    // The volumes, and whether an analysis is running for the brand (null
-    // when that can't be read), side by side: the page's "Analyzing…" on arrival.
+    // The volumes and whether an analysis is running for the brand (null
+    // when that can't be read: the page's "Analyzing…" on arrival), side by side.
     run = async () => {
       const [read, status] = await Promise.all([
         getPromptVolumes(brandId),
