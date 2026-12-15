@@ -113,6 +113,7 @@ aws ssm get-command-invocation --region $REGION --command-id $ID --instance-id $
 ## Upgrade
 
 1. **Sync the code.**
+
    ```bash
    git remote add upstream https://github.com/ansvisor/ansvisor.git 2>/dev/null
    git fetch upstream && git fetch origin
@@ -128,6 +129,7 @@ aws ssm get-command-invocation --region $REGION --command-id $ID --instance-id $
    - When an upstream PR merges a fix that this branch also cherry-picked,
      take upstream's version.
    - Then:
+
    ```bash
    cd web && corepack yarn install --frozen-lockfile
    NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit -p .
@@ -137,6 +139,7 @@ aws ssm get-command-invocation --region $REGION --command-id $ID --instance-id $
    - Commit the merge and push `ec2-deployment` to the fork.
    - Check upstream's env examples for new settings:
      `git diff <old-tag> HEAD -- '*.env.example'`.
+
 2. **Migrations.** Ask the user first.
    `npx --yes supabase@2 db push --linked --include-all --dry-run`, check the
    list, then run it again without `--dry-run`. Push them before deploying.
@@ -278,7 +281,7 @@ Count again afterwards.
 | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Invitee lands in onboarding and gets a workspace of their own                                                    | Invite email's `redirectTo` pointed back at `/auth/confirm`. The second hop has no token, bounces to sign-in, and the signed-in user with no workspace goes to onboarding. | `a8eabecd8` (upstream #3320), plus the wildcard redirect URL                                                                                                                |
 | All Server Actions on a page answer 500, with `Neither apiKey nor config.authenticator provided` in the web logs | `lib/stripe.ts` created its client on import, with no `STRIPE_SECRET_KEY`. Every action bundled with an importer failed to load.                                           | `0f24b6d96` (upstream #3321). Don't set a fake Stripe key: other code reads "key set" as "billing on".                                                                      |
-| Password-reset link ends on sign-in with `auth_confirm_missing_params` (expected, not yet confirmed)             | `forgot-password-form.tsx` passes `redirectTo: /auth/confirm?next=/reset-password`: the same double hop as the invite bug                                                  | Not fixed yet. Make `redirectTo` `${appUrl}/reset-password`, test it, and open an upstream PR.                                                                              |
+| Password-reset link signs the person in but never shows the form to choose a new password                        | `forgot-password-form.tsx` passed `redirectTo: /auth/confirm?next=/reset-password`: the same double hop as the invite bug                                                  | `7fec637d4`, branch `fix/password-reset-redirect`                                                                                                                           |
 | `deploy.sh` fails with `no basic auth credentials`                                                               | Run as root, without the ECR credential helper                                                                                                                             | `sudo -iu ubuntu bash -c "cd /opt/ansvisor && ./deploy.sh"`                                                                                                                 |
 | `next build` runs out of memory (locally or in Docker)                                                           | The type check outgrows Node's default heap                                                                                                                                | `NODE_OPTIONS=--max-old-space-size=8192` locally. The Dockerfile sets 6 GB. Give Docker enough memory.                                                                      |
 | Hundreds of TypeScript errors locally after a merge                                                              | Stale `node_modules`                                                                                                                                                       | `corepack yarn install --frozen-lockfile` in `web/`                                                                                                                         |
