@@ -1,7 +1,7 @@
 # Runs on the EC2 VM from /opt/ansvisor. Images are pulled from ECR; nothing
 # is built here. REGISTRY and TAG come from ./.env. cloudflared runs on the
-# host and sends https://aeo.b0tc0.net to 127.0.0.1:3000 and
-# https://aeoapi.b0tc0.net (only /cloro/callback is open in Access) to
+# host and sends https://app.example.com to 127.0.0.1:3000 and
+# https://api.example.com (only /cloro/callback is open in Access) to
 # 127.0.0.1:8080. The web container reaches the server as server:80.
 services:
   web:
